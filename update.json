@@ -1,15 +1,14 @@
 {
-  "versionCode": 64,
-  "versionName": "3.6.5-tv",
-  "tag": "v3.6.5",
-  "apkName": "BestBox-v3.6.5-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.5/BestBox-v3.6.5-tv.apk",
-  "sha256": "ce5c1dc9f500d6917fb3a6012a50f525cf526e67c81d19ed0cdb4ee81304e441",
-  "sizeBytes": 4388316,
+  "versionCode": 65,
+  "versionName": "3.6.6-tv",
+  "tag": "v3.6.6",
+  "apkName": "BestBox-v3.6.6-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.6/BestBox-v3.6.6-tv.apk",
+  "sha256": "65d2e913fffdd6834a8005d4d9bc09ea1943edcce042d37aa1f21d022a534282",
+  "sizeBytes": 4388466,
   "publishedAt": "2026-12-28",
   "notes": [
-    "全站界面画质拉满至 85 寸大屏锐利档：全屏轮播大图、详情页海报与海报墙卡片全部升级为 32 位真彩 ARGB_8888 解码（彻底消除暗部色带），海报解码分辨率从 400×600 提升至 600×900",
-    "Emby 拉图画质全面提纯：海报 maxHeight=900 / quality=95，全屏横幅 maxWidth=1920 / quality=96，我的媒体分类与剧照 maxWidth=960 / quality=95，并在首次打开媒体库时自动静默刷新为高画质地址",
-    "内存与磁盘海报缓存扩容至 48MB / 96MB（进 4K 播放器仍自动释放内存缓存保障零闪退），兼顾极致锐利与切图秒开"
+    "彻底消除 24fps 4K 电影在 85 寸 60Hz 下的 3:2 Pulldown 抽帧抖动感：开播即自动切换并锁定电视 120Hz 高刷模式（24×5=120 / 30×4=120 / 60×2=120 精确整数倍零抖动），直播 25/50fps 自动锁定 100Hz",
+    "关闭 ExoPlayer 内部 Surface.setFrameRate 抢占回退 60Hz，并在播放页右下角齿轮设置菜单新增「屏幕刷新率」一键手动切换（120Hz / 100Hz / 60Hz / 50Hz）"
   ]
 }

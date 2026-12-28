@@ -741,8 +741,8 @@ public final class PlayerActivity extends Activity {
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .build();
-        // 开启无缝帧率同步策略（配合 60Hz/120Hz 面板锁帧输出 4K@60fps 与 24fps 电影）
-        player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS);
+        // 关闭 ExoPlayer 内部 Surface.setFrameRate 抢占，交由 matchTvRefreshRate 精准锁定电视 120Hz/100Hz 零抖动高刷模式
+        player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_OFF);
         // 关键帧就近定位：快进到任意位置立即从最近 I 帧直达播放，不回溯解码前段数据
         player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
         player.setAudioAttributes(
@@ -993,6 +993,8 @@ public final class PlayerActivity extends Activity {
         store.remember(item, resume);
 
         if (!Ui.tv(this)) root.requestFocus();
+        // 立即为电视窗口切换最佳高刷模式（MKV 常不带帧率头，点播默认锁 120Hz 实现 24fps 5:5 零 3:2 抖动；直播默认 100Hz/50Hz）
+        matchTvRefreshRate(item.live ? 50f : 24f);
         connecting = true;
         if (!isFailover) showPanel(false);
         showBufferHint();
@@ -1853,7 +1855,11 @@ public final class PlayerActivity extends Activity {
         detectedTechInfo = sb.toString();
     }
 
-    /** 自动为电视窗口匹配最佳刷新率模式（如 60fps/24fps 切 60Hz/120Hz，50fps/25fps 切 50Hz/100Hz，防止电视停留在默认 50Hz）。 */
+    /**
+     * 自动为电视窗口匹配高刷防抖显示模式（对标 Apple TV / EplayerX）：
+     *   - 24fps 电影 / 30fps / 60fps / 120fps → 优先锁定 120Hz（24×5=120、30×4=120、60×2=120，彻底消灭 60Hz 下的 3:2 Pulldown 画面抖动！）
+     *   - 25fps / 50fps（国内直播/PAL）→ 优先锁定 100Hz 或 50Hz（精确整数倍，杜绝掉帧感）
+     */
     private void matchTvRefreshRate(float videoFps) {
         if (!Ui.tv(this) || Build.VERSION.SDK_INT < 23 || videoFps < 10f) return;
         try {
@@ -1865,18 +1871,19 @@ public final class PlayerActivity extends Activity {
             int curW = current != null ? current.getPhysicalWidth() : 0;
             int curH = current != null ? current.getPhysicalHeight() : 0;
 
+            boolean want50Family = (Math.abs(videoFps - 25f) < 0.8f || Math.abs(videoFps - 50f) < 1.2f);
+            float preferredHz = want50Family ? 100f : 120f;
+
             Display.Mode best = null;
             float bestScore = Float.MAX_VALUE;
-            boolean want50Family = (Math.abs(videoFps - 25f) < 0.8f || Math.abs(videoFps - 50f) < 1.2f);
-            float desiredHz = want50Family ? 50f : 60f;
             for (Display.Mode m : modes) {
                 if (curW > 0 && (m.getPhysicalWidth() != curW || m.getPhysicalHeight() != curH)) continue;
                 float hz = m.getRefreshRate();
-                // 优先选择视频帧率的精确整数倍（如 60fps→60Hz/120Hz，24fps→120Hz，50fps→50Hz/100Hz）
                 float ratio = hz / videoFps;
                 float distToInt = Math.abs(ratio - Math.round(ratio));
-                float score = distToInt * 100f + Math.abs(hz - desiredHz) * 0.05f;
-                // 对 4K60 视频特别偏好 60Hz 或 120Hz（绝不落到 50Hz）
+                // 1. 强优先选择精确整数倍刷新率（如 24fps→120Hz 零抖动，绝不选 60Hz 的 2.5 倍 3:2 抖动！）
+                // 2. 同为整数倍时优先更高刷新率（120Hz > 60Hz，100Hz > 50Hz）
+                float score = distToInt * 200f + Math.abs(hz - preferredHz) * 0.15f;
                 if (videoFps >= 55f && hz < 58f) score += 1000f;
                 if (score < bestScore) {
                     bestScore = score;
@@ -1888,6 +1895,42 @@ public final class PlayerActivity extends Activity {
                 lp.preferredDisplayModeId = best.getModeId();
                 getWindow().setAttributes(lp);
             }
+        } catch (Throwable ignored) {}
+    }
+
+    private String currentRefreshLabel() {
+        if (Build.VERSION.SDK_INT < 23) return "";
+        try {
+            Display d = getWindowManager().getDefaultDisplay();
+            if (d != null && d.getMode() != null) {
+                return Math.round(d.getMode().getRefreshRate()) + "Hz";
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    private void pickRefreshMode() {
+        if (Build.VERSION.SDK_INT < 23) return;
+        try {
+            Display d = getWindowManager().getDefaultDisplay();
+            if (d == null) return;
+            Display.Mode[] modes = d.getSupportedModes();
+            if (modes == null || modes.length <= 1) { Ui.toast(this, "当前显示设备仅支持单一刷新率"); return; }
+            Display.Mode cur = d.getMode();
+            String[] labels = new String[modes.length];
+            int checked = 0;
+            for (int i = 0; i < modes.length; i++) {
+                int hz = Math.round(modes[i].getRefreshRate());
+                String hint = hz >= 115 ? "（电影 24/60fps 零抖动推荐）" : (hz >= 95 ? "（直播 25/50fps 推荐）" : "");
+                labels[i] = hz + "Hz" + hint;
+                if (cur != null && modes[i].getModeId() == cur.getModeId()) checked = i;
+            }
+            showPopover(settingsButton, "屏幕刷新率模式", labels, checked, false, n -> {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.preferredDisplayModeId = modes[n].getModeId();
+                getWindow().setAttributes(lp);
+                Ui.toast(this, "已切换刷新率：" + Math.round(modes[n].getRefreshRate()) + "Hz");
+            });
         } catch (Throwable ignored) {}
     }
 
@@ -2142,12 +2185,14 @@ public final class PlayerActivity extends Activity {
         });
     }
 
-    /** Infuse 快捷设置气泡（锚定在齿轮图标正上方：倍速 / 画面比例 / 收藏 / 实时媒体解码参数）。 */
+    /** Infuse 快捷设置气泡（锚定在齿轮图标正上方：倍速 / 画面比例 / 屏幕刷新率 / 收藏 / 实时媒体解码参数）。 */
     private void openInfuseSettings() {
         boolean faved = !items.isEmpty() && store.favorite(items.get(index));
         List<String> opts = new ArrayList<>();
         if (!live()) opts.add("播放速度  (" + playbackSpeed + "×)  ▸");
         opts.add("画面比例（适应 / 填满 / 裁切）  ▸");
+        String hzLabel = currentRefreshLabel();
+        if (Ui.tv(this) && !hzLabel.isEmpty()) opts.add("屏幕刷新率  (" + hzLabel + ")  ▸");
         opts.add(faved ? "取消收藏" : "加入我的收藏");
         if (!detectedTechInfo.isEmpty()) opts.add("流信息：" + detectedTechInfo);
         showPopover(settingsButton, "播放设置", opts.toArray(new String[0]), -1, true, n -> {
@@ -2156,8 +2201,13 @@ public final class PlayerActivity extends Activity {
                 if (cur == 0) { pickSpeed(); return; }
                 cur--;
             }
-            if (cur == 0) pickRatio();
-            else if (cur == 1) { dismissPopover(); toggleFavorite(); }
+            if (cur == 0) { pickRatio(); return; }
+            cur--;
+            if (Ui.tv(this) && !hzLabel.isEmpty()) {
+                if (cur == 0) { pickRefreshMode(); return; }
+                cur--;
+            }
+            if (cur == 0) { dismissPopover(); toggleFavorite(); }
             else { dismissPopover(); if (!detectedTechInfo.isEmpty()) Ui.toast(this, detectedTechInfo); }
         });
     }
