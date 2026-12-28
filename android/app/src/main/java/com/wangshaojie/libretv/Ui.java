@@ -10,39 +10,45 @@ import android.view.*;
 import android.widget.*;
 
 /**
- * 全局设计系统 ——「BestBox · Google TV / Material Design 3 暗色主题」。
+ * 全局设计系统 ——「BestBox · Apple TV+ 液态玻璃质感 + Disney+ 侧栏」。
  *
  * 视觉原则：
- *   1. Google TV 深曜石画布 (#0E1117) + Material 3 左侧悬浮导航轨 (#131720) + 层次化容器 (#1B202B / #1F2533)。
- *   2. Google Blue (#4285F4 / #8AB4F8) 主色 + Tonal Pill 胶囊交互 + 四色语义徽标（绿 IPv6 / 红 LIVE / 黄评分）。
- *   3. Google TV 标志性聚焦反馈：2.5dp 冰白/浅蓝高亮焦点环 + 柔和上浮微缩放，清晰优雅不刺眼。
+ *   1. Apple TV+ 深邃午夜影院渐变画布 (#131A2C → #090B11 → #06070B)，让所有毛玻璃容器自然透出景深。
+ *   2. 液态毛玻璃容器：半透明暗夜玻璃底 + 顶部微弱高光渐变 + 1dp 细腻玻璃高光描边 (0x2EFFFFFF)。
+ *   3. Apple TV+ 标志性聚焦反馈：主操作与聚焦态呈纯净磨砂白实心 (#F5F5F7) 配深炭黑字，
+ *      海报与卡片呈 2.5dp 冰白镜面边框 + 柔和玻璃提亮 + 1.05x 弹性缩放。
  */
 final class Ui {
     static final int
-        BG           = Color.rgb(14, 17, 23),    // #0E1117 Google TV 主画布
-        NAV_BG       = Color.rgb(19, 23, 32),    // #131720 Material 3 侧边导航轨
-        SURFACE      = Color.rgb(27, 32, 43),    // #1B202B 容器 / 弹窗面板
-        CARD         = Color.rgb(31, 37, 51),    // #1F2533 常态卡片
-        CARD_FOCUSED = Color.rgb(42, 51, 70),    // #2A3346 聚焦抬升卡片
-        CHIP         = Color.rgb(37, 44, 59),    // #252C3B Tonal 胶囊底
-        LINE         = Color.rgb(49, 58, 77),    // #313A4D 柔和分割线
-        TEXT         = Color.rgb(241, 243, 244), // #F1F3F4 Google 主文字
-        MUTED        = Color.rgb(154, 160, 166), // #9AA0A6 Google 次要文字
-        FAINT        = Color.rgb(112, 117, 126), // #70757E 辅助提示
-        ACCENT       = Color.rgb(66, 133, 244),  // #4285F4 Google Blue
-        ACCENT_LIGHT = Color.rgb(138, 180, 248), // #8AB4F8 Material 3 Dark Primary
-        ACCENT_DEEP  = Color.rgb(26, 115, 232),  // #1A73E8 Google Blue Pressed
-        ACCENT_SOFT  = Color.rgb(27, 51, 88),    // #1B3358 Material 3 Primary Container
-        ON_ACCENT    = Color.rgb(255, 255, 255), // 纯白字
-        GOOGLE_RED   = Color.rgb(234, 67, 53),   // #EA4335 LIVE 红
-        GOOGLE_GREEN = Color.rgb(52, 168, 83),   // #34A853 IPv6 / 健康绿
-        GOOGLE_YELLOW= Color.rgb(251, 188, 4),   // #FBBC04 评分黄
-        FOCUS_RING   = Color.rgb(232, 240, 254), // #E8F0FE Google TV 冰白焦点环
-        RATING       = Color.rgb(251, 188, 4),   // #FBBC04 评分金
-        WARN         = Color.rgb(253, 214, 99),
-        BAD          = Color.rgb(242, 139, 130), // #F28B82 Material 3 Dark Error
-        DARK         = Color.rgb(10, 13, 18),
-        DARK_CARD    = Color.rgb(24, 29, 39);
+        BG           = Color.rgb(9, 11, 16),     // #090B10 Apple TV+ 深曜石底色
+        NAV_BG       = Color.rgb(12, 15, 24),    // #0C0F18 Disney+ 玻璃侧栏底色
+        SURFACE      = Color.rgb(22, 26, 36),    // #161A24 毛玻璃浮层容器
+        CARD         = Color.rgb(26, 31, 44),    // #1A1F2C 半透玻璃卡片底
+        CARD_FOCUSED = Color.rgb(42, 49, 68),    // #2A3144 聚焦玻璃抬升层
+        CHIP         = Color.rgb(34, 40, 56),    // #222838 玻璃胶囊底
+        LINE         = Color.rgb(54, 62, 82),    // #363E52 玻璃微亮分割线
+        GLASS_FILL   = 0x22FFFFFF,               // 通用磨砂玻璃半透白底
+        GLASS_HI     = 0x38FFFFFF,               // 玻璃高光抬升
+        GLASS_RIM    = 0x30FFFFFF,               // 1dp 镜面高光描边
+        GLASS_DARK   = 0xCC121622,               // 深色烟熏玻璃容器
+        TEXT         = Color.rgb(245, 245, 247), // #F5F5F7 Apple 主白文字
+        MUTED        = Color.rgb(158, 164, 176), // #9EA4B0 Apple 次要文字
+        FAINT        = Color.rgb(110, 116, 130), // #6E7482 辅助提示
+        ACCENT       = Color.rgb(10, 132, 255),  // #0A84FF Apple TV+ 冰蓝强调色
+        ACCENT_LIGHT = Color.rgb(100, 181, 255), // #64B5FF 冰蓝高光
+        ACCENT_DEEP  = Color.rgb(0, 102, 214),   // #0066D6 深蓝按压态
+        ACCENT_SOFT  = Color.rgb(22, 48, 82),    // #163052 冰蓝玻璃选中底
+        ON_ACCENT    = Color.rgb(255, 255, 255), // 纯白
+        ON_WHITE     = Color.rgb(11, 13, 18),    // 聚焦纯白胶囊上的深黑文字
+        GOOGLE_RED   = Color.rgb(255, 69, 58),   // #FF453A Apple Red (LIVE)
+        GOOGLE_GREEN = Color.rgb(48, 209, 88),   // #30D158 Apple Green (健康/IPv4)
+        GOOGLE_YELLOW= Color.rgb(255, 214, 10),  // #FFD60A Apple Gold (评分)
+        FOCUS_RING   = Color.rgb(245, 247, 250), // #F5F7FA Apple TV+ 纯白焦点环
+        RATING       = Color.rgb(255, 214, 10),  // #FFD60A 评分金
+        WARN         = Color.rgb(255, 214, 10),
+        BAD          = Color.rgb(255, 105, 97),
+        DARK         = Color.rgb(7, 9, 13),
+        DARK_CARD    = Color.rgb(20, 24, 34);
 
     private static volatile String cachedUiMode;
 
@@ -192,12 +198,12 @@ final class Ui {
             float cx=b.exactCenterX(),cy=b.exactCenterY();
             paint.setShader(null);paint.setStyle(android.graphics.Paint.Style.STROKE);
             paint.setStrokeWidth(strokePx);paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            int[] gCols={ACCENT,GOOGLE_RED,GOOGLE_YELLOW,GOOGLE_GREEN};
-            for(int i=0;i<4;i++){
-                paint.setColor(gCols[i]);
-                paint.setAlpha(235);
-                canvas.drawArc(cx-r,cy-r,cx+r,cy+r,i*90f+14f,62f,false,paint);
-            }
+            // Apple TV+ 极简纯净磨砂白旋转弧
+            paint.setColor(0xFFF5F5F7);
+            paint.setAlpha(235);
+            canvas.drawArc(cx-r,cy-r,cx+r,cy+r,-90f,220f,false,paint);
+            paint.setColor(0x44FFFFFF);
+            canvas.drawArc(cx-r,cy-r,cx+r,cy+r,130f,140f,false,paint);
         }
         @Override protected void onBoundsChange(android.graphics.Rect b){}
         @Override public void setAlpha(int alpha){paint.setAlpha(alpha);}
@@ -207,20 +213,38 @@ final class Ui {
 
     static android.graphics.drawable.Drawable grain(final Context c){return null;}
 
+    /** Apple TV+ 液态玻璃背景画布：深邃蓝黑景深渐变，让前景玻璃层呈现通透折射感。 */
+    static Drawable appleBackdrop() {
+        return new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[]{0xFF141B2D, 0xFF0A0D16, 0xFF06070B});
+    }
+
+    /** 液态磨砂玻璃圆角块：自上而下微高光半透渐变 + 1dp 玻璃镜面边。 */
+    static GradientDrawable glassRect(Context c, int topColor, int bottomColor, int strokeColor, int strokeDp, int radiusDp) {
+        GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{topColor, bottomColor});
+        if (radiusDp > 0) d.setCornerRadius(dp(c, radiusDp));
+        if (strokeColor != 0 && strokeDp > 0) d.setStroke(dp(c, strokeDp), strokeColor);
+        return d;
+    }
+
     /**
-     * Google TV Material 3 标志性焦点态：
-     *   常态 = 柔和深蓝灰卡片 (CARD)
-     *   聚焦 / 选中 = 抬升色调容器 (CARD_FOCUSED) + 冰白/谷歌蓝高亮圆角焦点环
+     * Apple TV+ 液态玻璃卡片焦点态：
+     *   常态 = 烟熏磨砂玻璃卡片 + 细腻微亮边 (0x26FFFFFF)
+     *   聚焦 / 选中 = 高透玻璃提亮层 + 2.5dp 纯白镜面高光环 (#F5F7FA)
      */
     static StateListDrawable focus(){
         StateListDrawable d=new StateListDrawable();
-        GradientDrawable hi=new GradientDrawable();
-        hi.setColor(CARD_FOCUSED);
-        hi.setCornerRadius(24f);
-        hi.setStroke(4,FOCUS_RING);
-        GradientDrawable norm=new GradientDrawable();
-        norm.setColor(CARD);
-        norm.setCornerRadius(24f);
+        GradientDrawable hi=new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x42FFFFFF, 0x24FFFFFF});
+        hi.setCornerRadius(28f);
+        hi.setStroke(4, FOCUS_RING);
+        GradientDrawable norm=new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x22FFFFFF, 0x10FFFFFF});
+        norm.setCornerRadius(28f);
+        norm.setStroke(2, 0x26FFFFFF);
         for(int state:new int[]{android.R.attr.state_focused,android.R.attr.state_selected,android.R.attr.state_activated,android.R.attr.state_pressed}){
             d.addState(new int[]{state},hi);
         }
@@ -228,7 +252,7 @@ final class Ui {
         return d;
     }
 
-    /** Google 四色 BestBox 迷你品牌标（用于左侧导航栏顶部）。 */
+    /** 极简扁平 BEST 字母品牌标（用于 Disney+ 侧边栏顶部）。 */
     static final class BrandEmblemDrawable extends android.graphics.drawable.Drawable {
         private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final int size;
@@ -238,36 +262,28 @@ final class Ui {
             if(b.width()<=0||b.height()<=0)return;
             canvas.save();
             canvas.translate(b.left,b.top);
-            canvas.scale(b.width()/36f,b.height()/36f);
+            float w=b.width(), h=b.height();
             paint.setStyle(android.graphics.Paint.Style.FILL);
-            paint.setColor(0xFF1B2436);
-            canvas.drawRoundRect(3f,5f,33f,31f,6.5f,6.5f,paint);
+            paint.setColor(0xFF151923);
+            float r=Math.min(w,h)*0.24f;
+            canvas.drawRoundRect(1f,1f,w-1f,h-1f,r,r,paint);
             paint.setStyle(android.graphics.Paint.Style.STROKE);
-            paint.setStrokeWidth(3.0f);
-            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
-            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
-            // Blue top-left
-            android.graphics.Path p1=new android.graphics.Path();
-            p1.moveTo(3f,18f);p1.lineTo(3f,11.5f);p1.quadTo(3f,5f,9.5f,5f);p1.lineTo(18f,5f);
-            paint.setColor(ACCENT);canvas.drawPath(p1,paint);
-            // Red top-right
-            android.graphics.Path p2=new android.graphics.Path();
-            p2.moveTo(18f,5f);p2.lineTo(26.5f,5f);p2.quadTo(33f,5f,33f,11.5f);p2.lineTo(33f,18f);
-            paint.setColor(GOOGLE_RED);canvas.drawPath(p2,paint);
-            // Yellow bottom-right
-            android.graphics.Path p3=new android.graphics.Path();
-            p3.moveTo(33f,18f);p3.lineTo(33f,24.5f);p3.quadTo(33f,31f,26.5f,31f);p3.lineTo(18f,31f);
-            paint.setColor(GOOGLE_YELLOW);canvas.drawPath(p3,paint);
-            // Green bottom-left
-            android.graphics.Path p4=new android.graphics.Path();
-            p4.moveTo(18f,31f);p4.lineTo(9.5f,31f);p4.quadTo(3f,31f,3f,24.5f);p4.lineTo(3f,18f);
-            paint.setColor(GOOGLE_GREEN);canvas.drawPath(p4,paint);
-            // White play prism
+            paint.setStrokeWidth(Math.max(1.5f, h*0.03f));
+            paint.setColor(0x33FFFFFF);
+            canvas.drawRoundRect(1f,1f,w-1f,h-1f,r,r,paint);
+            // BEST 扁平几何字母
             paint.setStyle(android.graphics.Paint.Style.FILL);
-            paint.setColor(0xFFFFFFFF);
-            android.graphics.Path tri=new android.graphics.Path();
-            tri.moveTo(14.8f,12.5f);tri.lineTo(23.5f,18f);tri.lineTo(14.8f,23.5f);tri.close();
-            canvas.drawPath(tri,paint);
+            paint.setColor(0xFFF8FAFC);
+            paint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
+            paint.setTextSize(h*0.33f);
+            android.graphics.Paint.FontMetrics fm=paint.getFontMetrics();
+            float cy=h*0.48f - (fm.ascent+fm.descent)/2f;
+            canvas.drawText("BEST", w/2f, cy, paint);
+            // 底部扁平冰蓝短条
+            paint.setColor(ACCENT);
+            float bw=w*0.34f, bh=Math.max(3f, h*0.08f);
+            canvas.drawRoundRect((w-bw)/2f, h*0.72f, (w+bw)/2f, h*0.72f+bh, bh/2f, bh/2f, paint);
             canvas.restore();
         }
         @Override public int getIntrinsicWidth(){return size;}
@@ -309,7 +325,7 @@ final class Ui {
     static void padding(View v,int n){int p=dp(v.getContext(),n);v.setPadding(p,p,p,p);}
     static View gap(Context c,int height){View v=new View(c);v.setLayoutParams(new LinearLayout.LayoutParams(1,dp(c,height)));return v;}
     static LinearLayout row(Context c){LinearLayout l=new LinearLayout(c);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
-    static LinearLayout panel(Context c){LinearLayout l=column(c);l.setBackground(rounded(c,SURFACE,LINE,1,12));padding(l,16);return l;}
+    static LinearLayout panel(Context c){LinearLayout l=column(c);l.setBackground(glassRect(c,0x28FFFFFF,0x14FFFFFF,GLASS_RIM,1,16));padding(l,16);return l;}
     static ScrollView scroll(Context c,View child){
         ScrollView s=new ScrollView(c);
         s.setFillViewport(true);s.setClipToPadding(true);s.setClipChildren(true);
@@ -331,78 +347,91 @@ final class Ui {
         return primaryIcon(c,null,value,action);
     }
 
-    /** 主按钮：Material 3 谷歌蓝圆角胶囊，聚焦高对比冰白外环 */
+    /** 主按钮：Apple TV+ 标志性纯白磨砂胶囊（聚焦时纯白微放大，常态高透亮玻璃白） */
     static Button primaryIcon(Context c,String iconKey,String value,Runnable action){
         Button b=button(c,value,action);
-        b.setTextColor(ON_ACCENT);b.setTypeface(null,Typeface.BOLD);
+        b.setTypeface(null,Typeface.BOLD);
         StateListDrawable states=new StateListDrawable();
-        states.addState(new int[]{android.R.attr.state_focused},rounded(c,ACCENT,FOCUS_RING,2,999));
-        states.addState(new int[]{android.R.attr.state_pressed},rounded(c,ACCENT_DEEP,0,0,999));
-        states.addState(new int[]{},rounded(c,ACCENT,0,0,999));
-        b.setBackground(states);plain(b);
+        states.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0x80FFFFFF,2,999));
+        states.addState(new int[]{android.R.attr.state_pressed},rounded(c,0xFFD8DEE9,0,0,999));
+        states.addState(new int[]{},glassRect(c,0x38FFFFFF,0x22FFFFFF,0x55FFFFFF,1,999));
+        b.setBackground(states);
+        b.setTextColor(new ColorStateList(
+                new int[][]{{android.R.attr.state_focused},{android.R.attr.state_pressed},{-android.R.attr.state_focused}},
+                new int[]{ON_WHITE,ON_WHITE,TEXT}));
+        plain(b);
         if(iconKey!=null&&!iconKey.isEmpty()){
-            NavIcon ic=new NavIcon(iconKey,dp(c,17),ON_ACCENT);
+            final NavIcon ic=new NavIcon(iconKey,dp(c,17),TEXT);
             ic.setBounds(0,0,dp(c,17),dp(c,17));
             b.setCompoundDrawables(ic,null,null,null);
             b.setCompoundDrawablePadding(dp(c,7));
+            b.setOnFocusChangeListener((v,focused)->{
+                ic.setColor(focused?ON_WHITE:TEXT);
+                if(tv(c))scale(v,focused?1.045f:1f);
+            });
+        } else {
+            b.setOnFocusChangeListener((v,focused)->{if(tv(c))scale(v,focused?1.045f:1f);});
         }
         return b;
     }
 
     /**
-     * 详情页主行动按钮（Material 3 Tonal Pill）：
-     *   未聚焦呈谷歌蓝容器底，聚焦亮起高对比实心白/谷歌蓝胶囊。
+     * 详情页 / 首页主行动按钮（Apple TV+ 标志性磨砂白主胶囊）：
+     *   常态呈高辨识度磨砂玻璃白底，聚焦跃升为纯白实心高对比胶囊。
      */
     static Button actionPrimary(Context c,String iconKey,String value,Runnable action){
         Button b=button(c,value,action);
         b.setTypeface(null,Typeface.BOLD);
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,FOCUS_RING,0,0,999));
-        s.addState(new int[]{android.R.attr.state_pressed},rounded(c,ACCENT_DEEP,0,0,999));
-        s.addState(new int[]{},rounded(c,ACCENT_SOFT,ACCENT_LIGHT,1,999));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,999));
+        s.addState(new int[]{android.R.attr.state_pressed},rounded(c,0xFFD8DEE9,0,0,999));
+        s.addState(new int[]{},rounded(c,0xD9FFFFFF,0,0,999));
         b.setBackground(s);
-        b.setTextColor(new ColorStateList(
-                new int[][]{{android.R.attr.state_focused},{android.R.attr.state_pressed},{-android.R.attr.state_focused}},
-                new int[]{BG,ON_ACCENT,ACCENT_LIGHT}));
+        b.setTextColor(ON_WHITE);
         if(iconKey!=null&&!iconKey.isEmpty()){
-            final NavIcon ic=new NavIcon(iconKey,dp(c,16),ACCENT_LIGHT);
+            final NavIcon ic=new NavIcon(iconKey,dp(c,16),ON_WHITE);
             ic.setBounds(0,0,dp(c,16),dp(c,16));
             b.setCompoundDrawables(ic,null,null,null);
             b.setCompoundDrawablePadding(dp(c,7));
-            b.setOnFocusChangeListener((v,focused)->ic.setColor(focused?BG:ACCENT_LIGHT));
         }
+        b.setOnFocusChangeListener((v,focused)->{if(tv(c))scale(v,focused?1.055f:1f);});
         plain(b);
         return b;
     }
 
-    /** 次级按钮：Material 3 圆角胶囊，聚焦高对比谷歌蓝 */
+    /** 次级按钮：Apple TV+ 液态玻璃胶囊，聚焦反转为纯净亮白 */
     static Button outline(Context c,String value,Runnable action){
         return outlineIcon(c,null,value,action);
     }
 
-    /** 带矢量图标的次级按钮（Material 3 胶囊） */
+    /** 带矢量图标的玻璃次级按钮 */
     static Button outlineIcon(Context c,String iconKey,String value,Runnable action){
         Button b=button(c,value,action);
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,ACCENT,FOCUS_RING,2,999));
-        s.addState(new int[]{android.R.attr.state_pressed},rounded(c,ACCENT_DEEP,0,0,999));
-        s.addState(new int[]{},rounded(c,CHIP,LINE,1,999));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,999));
+        s.addState(new int[]{android.R.attr.state_pressed},rounded(c,0xFFD8DEE9,0,0,999));
+        s.addState(new int[]{},glassRect(c,0x28FFFFFF,0x14FFFFFF,GLASS_RIM,1,999));
         b.setBackground(s);
         b.setTextColor(new ColorStateList(
                 new int[][]{{android.R.attr.state_focused},{-android.R.attr.state_focused}},
-                new int[]{ON_ACCENT,TEXT}));
+                new int[]{ON_WHITE,TEXT}));
         if(iconKey!=null&&!iconKey.isEmpty()){
             final NavIcon ic=new NavIcon(iconKey,dp(c,16),TEXT);
             ic.setBounds(0,0,dp(c,16),dp(c,16));
             b.setCompoundDrawables(ic,null,null,null);
             b.setCompoundDrawablePadding(dp(c,7));
-            b.setOnFocusChangeListener((v,focused)->ic.setColor(focused?ON_ACCENT:TEXT));
+            b.setOnFocusChangeListener((v,focused)->{
+                ic.setColor(focused?ON_WHITE:TEXT);
+                if(tv(c))scale(v,focused?1.045f:1f);
+            });
+        } else {
+            b.setOnFocusChangeListener((v,focused)->{if(tv(c))scale(v,focused?1.045f:1f);});
         }
         return b;
     }
 
     /**
-     * 弹窗专用按钮（Material 3 胶囊单焦点高亮）。
+     * 弹窗专用按钮（Apple TV+ 玻璃胶囊，聚焦纯白或柔和告警红）。
      */
     static Button dialogButton(Context c,String value,boolean danger,Runnable action){
         return dialogButton(c,value,null,danger,action);
@@ -412,50 +441,51 @@ final class Ui {
     static Button dialogButton(Context c,String value,String iconKey,boolean danger,Runnable action){
         Button b=button(c,value,action);
         b.setTypeface(null,Typeface.BOLD);
-        int hi=danger?GOOGLE_RED:ACCENT;
-        int restColor=danger?BAD:MUTED;
+        int hi=danger?GOOGLE_RED:0xFFFFFFFF;
+        int focusText=danger?ON_ACCENT:ON_WHITE;
+        int restColor=danger?BAD:TEXT;
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,hi,FOCUS_RING,2,999));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,hi,0,0,999));
         s.addState(new int[]{android.R.attr.state_pressed},rounded(c,hi,0,0,999));
-        s.addState(new int[]{},rounded(c,CHIP,0,0,999));
+        s.addState(new int[]{},glassRect(c,0x24FFFFFF,0x12FFFFFF,GLASS_RIM,1,999));
         b.setBackground(s);
         b.setTextColor(new ColorStateList(
                 new int[][]{{android.R.attr.state_focused},{android.R.attr.state_pressed},{-android.R.attr.state_focused}},
-                new int[]{ON_ACCENT,ON_ACCENT,restColor}));
+                new int[]{focusText,focusText,restColor}));
         if(iconKey!=null&&!iconKey.isEmpty()){
             final NavIcon ic=new NavIcon(iconKey,dp(c,16),restColor);
             ic.setBounds(0,0,dp(c,16),dp(c,16));
             b.setCompoundDrawables(ic,null,null,null);
             b.setCompoundDrawablePadding(dp(c,6));
-            b.setOnFocusChangeListener((v,focused)->ic.setColor(focused?ON_ACCENT:restColor));
+            b.setOnFocusChangeListener((v,focused)->ic.setColor(focused?focusText:restColor));
         }
         plain(b);
         return b;
     }
 
-    /** 弱强调按钮：Material 3 Tonal 胶囊 */
+    /** 弱强调按钮：Apple TV+ 磨砂玻璃胶囊 */
     static Button soft(Context c,String value,Runnable action){
         return softIcon(c,null,value,action);
     }
 
-    /** 带矢量图标的工具栏按钮 */
+    /** 带矢量图标的工具栏玻璃按钮 */
     static Button softIcon(Context c,String iconKey,String value,Runnable action){
         Button b=button(c,value,action);
         b.setTextSize(13);
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,ACCENT,FOCUS_RING,2,999));
-        s.addState(new int[]{android.R.attr.state_selected},rounded(c,ACCENT_SOFT,ACCENT_LIGHT,1,999));
-        s.addState(new int[]{},rounded(c,CHIP,0,0,999));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,999));
+        s.addState(new int[]{android.R.attr.state_selected},glassRect(c,0x3DFFFFFF,0x26FFFFFF,0x66FFFFFF,1,999));
+        s.addState(new int[]{},glassRect(c,0x20FFFFFF,0x10FFFFFF,GLASS_RIM,1,999));
         b.setBackground(s);
         b.setTextColor(new ColorStateList(
                 new int[][]{{android.R.attr.state_focused},{android.R.attr.state_selected},{-android.R.attr.state_focused}},
-                new int[]{ON_ACCENT,ACCENT_LIGHT,TEXT}));
+                new int[]{ON_WHITE,TEXT,TEXT}));
         if(iconKey!=null&&!iconKey.isEmpty()){
             final NavIcon ic=new NavIcon(iconKey,dp(c,15),TEXT);
             ic.setBounds(0,0,dp(c,15),dp(c,15));
             b.setCompoundDrawables(ic,null,null,null);
             b.setCompoundDrawablePadding(dp(c,6));
-            b.setOnFocusChangeListener((v,focused)->ic.setColor(focused?ON_ACCENT:(b.isSelected()?ACCENT_LIGHT:TEXT)));
+            b.setOnFocusChangeListener((v,focused)->ic.setColor(focused?ON_WHITE:TEXT));
         }
         return b;
     }
@@ -704,40 +734,38 @@ final class Ui {
         return t;
     }
 
-    /** 可切换胶囊：纯色 BT 风格，无白框 */
+    /** 可切换胶囊：Apple TV+ 液态玻璃胶囊，聚焦纯白、选中冰蓝高透玻璃 */
     static Button chipOutline(Context c,String name,boolean active,Runnable action){
         Button b=button(c,name,action);
         b.setTextSize(13);b.setSingleLine(true);b.setSelected(active);
-        b.setMinHeight(dp(c,38));b.setPadding(dp(c,14),0,dp(c,14),0);
+        b.setMinHeight(dp(c,38));b.setPadding(dp(c,16),0,dp(c,16),0);
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_selected,android.R.attr.state_focused},rounded(c,ACCENT_LIGHT,0,0,999));
-        s.addState(new int[]{android.R.attr.state_selected},rounded(c,ACCENT_SOFT,0,0,999));
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,ACCENT,0,0,999));
-        s.addState(new int[]{},rounded(c,CHIP,0,0,999));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,999));
+        s.addState(new int[]{android.R.attr.state_selected},glassRect(c,0x440A84FF,0x280A84FF,0x8864B5FF,1,999));
+        s.addState(new int[]{},glassRect(c,0x1EFFFFFF,0x0EFFFFFF,GLASS_RIM,1,999));
         b.setBackground(s);
         b.setTextColor(new ColorStateList(
-                new int[][]{{android.R.attr.state_selected,android.R.attr.state_focused},{android.R.attr.state_selected},{android.R.attr.state_focused},{-android.R.attr.state_selected}},
-                new int[]{ON_ACCENT,ACCENT_LIGHT,ON_ACCENT,MUTED}));
+                new int[][]{{android.R.attr.state_focused},{android.R.attr.state_selected},{-android.R.attr.state_selected}},
+                new int[]{ON_WHITE,TEXT,MUTED}));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(c,38));
-        lp.setMargins(dp(c,3),dp(c,3),dp(c,5),dp(c,3));
+        lp.setMargins(dp(c,3),dp(c,3),dp(c,6),dp(c,3));
         b.setLayoutParams(lp);
         plain(b);
         return b;
     }
 
-    /** 剧集方块按钮：纯色切换，无白框 */
+    /** 剧集方块按钮：Apple TV+ 磨砂玻璃方块，聚焦反白 */
     static Button chipSolid(Context c,String name,boolean active,Runnable action){
         Button b=button(c,name,action);
         b.setTextSize(13);b.setSingleLine(true);b.setSelected(active);
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_selected,android.R.attr.state_focused},rounded(c,ACCENT_LIGHT,0,0,8));
-        s.addState(new int[]{android.R.attr.state_selected},rounded(c,ACCENT_SOFT,0,0,8));
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,ACCENT,0,0,8));
-        s.addState(new int[]{},rounded(c,CHIP,0,0,8));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,10));
+        s.addState(new int[]{android.R.attr.state_selected},glassRect(c,0x440A84FF,0x280A84FF,0x8864B5FF,1,10));
+        s.addState(new int[]{},glassRect(c,0x1EFFFFFF,0x0EFFFFFF,GLASS_RIM,1,10));
         b.setBackground(s);
         b.setTextColor(new ColorStateList(
-                new int[][]{{android.R.attr.state_selected,android.R.attr.state_focused},{android.R.attr.state_selected},{android.R.attr.state_focused},{-android.R.attr.state_selected}},
-                new int[]{ON_ACCENT,ACCENT_LIGHT,ON_ACCENT,MUTED}));
+                new int[][]{{android.R.attr.state_focused},{android.R.attr.state_selected},{-android.R.attr.state_selected}},
+                new int[]{ON_WHITE,TEXT,MUTED}));
         plain(b);
         return b;
     }
@@ -806,7 +834,7 @@ final class Ui {
     }
 
     static void inset(android.app.Activity a,View root){
-        root.setBackgroundColor(BG);
+        root.setBackground(appleBackdrop());
         root.setOnApplyWindowInsetsListener((v,insets)->{safeInsets(v,insets);return insets;});
         if(tv(a))a.getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
@@ -950,36 +978,37 @@ final class Ui {
         sub.setPadding(dp(c,6),dp(c,3),dp(c,4),0);
         card.addView(sub);
 
-        card.setOnFocusChangeListener((v,focused)->{if(tv(c))scale(v,focused?1.038f:1f);});
+        card.setOnFocusChangeListener((v,focused)->{if(tv(c))scale(v,focused?1.055f:1f);});
         return card;
     }
 
     /**
-     * Google TV Material 3 直播频道卡片（用于 IPv6 高清直播与常规直播列表）：
-     *   左侧莫兰迪台标徽章 + 频道名称 + 分组/线路信息 + 右侧 IPv6/HD/延迟状态胶囊。
+     * Apple TV+ 液态玻璃直播频道卡片（用于统一「电视台」IPv4 高清列表）：
+     *   左侧毛玻璃台标方块 + 频道名称 + 备援线路数 + 右侧 IPv4/HD/延迟玻璃胶囊。
      */
-    static LinearLayout liveChannelCard(Context c, Catalog.Item item, boolean fav, boolean ipv6Badge,
+    static LinearLayout liveChannelCard(Context c, Catalog.Item item, boolean fav, boolean ipv4Badge,
                                         String qualityTag, int routeCount, long latencyMs, boolean failed) {
         LinearLayout card = row(c);
         card.setBackground(focus());
-        card.setPadding(dp(c, 14), dp(c, 12), dp(c, 16), dp(c, 12));
+        card.setPadding(dp(c, 16), dp(c, 13), dp(c, 18), dp(c, 13));
         card.setGravity(Gravity.CENTER_VERTICAL);
 
         // 左侧圆角台标方块
         String mark = monogramOf(item.title);
         int idx = Math.abs((item.title == null ? "" : item.title).hashCode()) % MORANDI_PALETTE.length;
         GradientDrawable badgeBg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, MORANDI_PALETTE[idx]);
-        badgeBg.setCornerRadius(dp(c, 12));
-        TextView logo = label(c, mark, mark.length() <= 2 ? 17 : (mark.length() <= 4 ? 13 : 11), 0xFFF1F3F4);
+        badgeBg.setCornerRadius(dp(c, 13));
+        badgeBg.setStroke(1, 0x33FFFFFF);
+        TextView logo = label(c, mark, mark.length() <= 2 ? 17 : (mark.length() <= 4 ? 13 : 11), 0xFFF8FAFC);
         logo.setTypeface(null, Typeface.BOLD);
         logo.setGravity(Gravity.CENTER);
         logo.setSingleLine(true);
         logo.setBackground(badgeBg);
-        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(c, 54), dp(c, 42));
-        logoLp.setMargins(0, 0, dp(c, 14), 0);
+        LinearLayout.LayoutParams logoLp = new LinearLayout.LayoutParams(dp(c, 58), dp(c, 44));
+        logoLp.setMargins(0, 0, dp(c, 16), 0);
         card.addView(logo, logoLp);
 
-        // 中间：频道名 + 分组/源副标题
+        // 中间：频道名 + 分组/线路副标题
         LinearLayout mid = column(c);
         TextView titleView = label(c, (fav ? "★ " : "") + item.title, tv(c) ? 16 : 15, TEXT);
         titleView.setTypeface(null, Typeface.BOLD);
@@ -988,7 +1017,7 @@ final class Ui {
         mid.addView(titleView);
 
         String subText = item.group.isEmpty() ? item.sourceName : item.group;
-        if (routeCount > 1) subText = (subText.isEmpty() ? "" : subText + "  ·  ") + routeCount + " 条高清线路自动备援";
+        if (routeCount > 1) subText = (subText.isEmpty() ? "" : subText + "  ·  ") + routeCount + " 条 IPv4 备援线路";
         TextView subView = label(c, subText, 12, MUTED);
         subView.setSingleLine(true);
         subView.setEllipsize(android.text.TextUtils.TruncateAt.END);
@@ -996,21 +1025,21 @@ final class Ui {
         mid.addView(subView);
         card.addView(mid, new LinearLayout.LayoutParams(0, -2, 1));
 
-        // 右侧胶囊徽标区
-        if (ipv6Badge) {
-            TextView v6 = label(c, "IPv6", 11, 0xFF81C995);
-            v6.setTypeface(null, Typeface.BOLD);
-            v6.setBackground(rounded(c, 0x2634A853, 0x6634A853, 1, 999));
-            v6.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
-            LinearLayout.LayoutParams v6Lp = new LinearLayout.LayoutParams(-2, -2);
-            v6Lp.setMargins(dp(c, 6), 0, 0, 0);
-            card.addView(v6, v6Lp);
+        // 右侧玻璃胶囊徽标区
+        if (ipv4Badge) {
+            TextView v4 = label(c, "IPv4", 11, 0xFF7CE8A0);
+            v4.setTypeface(null, Typeface.BOLD);
+            v4.setBackground(rounded(c, 0x2630D158, 0x5530D158, 1, 999));
+            v4.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
+            LinearLayout.LayoutParams v4Lp = new LinearLayout.LayoutParams(-2, -2);
+            v4Lp.setMargins(dp(c, 6), 0, 0, 0);
+            card.addView(v4, v4Lp);
         }
         if (qualityTag != null && !qualityTag.isEmpty()) {
-            TextView q = label(c, qualityTag, 11, ACCENT_LIGHT);
+            TextView q = label(c, qualityTag, 11, 0xFFF5F5F7);
             q.setTypeface(null, Typeface.BOLD);
-            q.setBackground(rounded(c, ACCENT_SOFT, 0, 0, 999));
-            q.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
+            q.setBackground(glassRect(c, 0x33FFFFFF, 0x1AFFFFFF, 0x44FFFFFF, 1, 999));
+            q.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
             LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(-2, -2);
             qLp.setMargins(dp(c, 6), 0, 0, 0);
             card.addView(q, qLp);
@@ -1018,16 +1047,16 @@ final class Ui {
         if (failed) {
             TextView err = label(c, "异常", 11, BAD);
             err.setTypeface(null, Typeface.BOLD);
-            err.setBackground(rounded(c, 0x26EA4335, 0, 0, 999));
+            err.setBackground(rounded(c, 0x26FF453A, 0, 0, 999));
             err.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
             LinearLayout.LayoutParams eLp = new LinearLayout.LayoutParams(-2, -2);
             eLp.setMargins(dp(c, 6), 0, 0, 0);
             card.addView(err, eLp);
         } else if (latencyMs > 0) {
-            TextView ms = label(c, latencyMs + " ms", 11, latencyMs < 800 ? 0xFF81C995 : WARN);
+            TextView ms = label(c, latencyMs + " ms", 11, latencyMs < 800 ? 0xFF7CE8A0 : WARN);
             ms.setTypeface(null, Typeface.BOLD);
-            ms.setBackground(rounded(c, 0x1FFFFFFF, 0, 0, 999));
-            ms.setPadding(dp(c, 8), dp(c, 3), dp(c, 8), dp(c, 3));
+            ms.setBackground(rounded(c, 0x22FFFFFF, 0x33FFFFFF, 1, 999));
+            ms.setPadding(dp(c, 9), dp(c, 3), dp(c, 9), dp(c, 3));
             LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(-2, -2);
             mLp.setMargins(dp(c, 6), 0, 0, 0);
             card.addView(ms, mLp);

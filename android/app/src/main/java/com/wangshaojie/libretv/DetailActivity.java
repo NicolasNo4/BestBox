@@ -132,10 +132,10 @@ public final class DetailActivity extends Activity {
         boolean tv = Ui.tv(this);
         LinearLayout hero = Ui.row(this);
         GradientDrawable heroBg = new GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0xFF1B2335, 0xFF131823});
-        heroBg.setCornerRadius(Ui.dp(this, 18));
-        heroBg.setStroke(1, Ui.LINE);
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x2EFFFFFF, 0x14FFFFFF});
+        heroBg.setCornerRadius(Ui.dp(this, 22));
+        heroBg.setStroke(Ui.dp(this, 1), 0x38FFFFFF);
         hero.setBackground(heroBg);
         hero.setPadding(Ui.dp(this, tv ? 16 : 12), Ui.dp(this, tv ? 14 : 12), Ui.dp(this, tv ? 18 : 12), Ui.dp(this, tv ? 14 : 12));
 

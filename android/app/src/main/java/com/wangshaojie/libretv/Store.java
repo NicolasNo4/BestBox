@@ -24,8 +24,8 @@ public final class Store {
         // context 为 null 表示走的是单测路径：没有 assets，跳过内置源迁移
         if(context==null)return;
         try {
-            if(!prefs.contains("sources")||!prefs.getBoolean("presets-bestbox-3.0.0",false)){
-                prefs.edit().putString("sources",asset(context,"default-sources.json").toString()).putBoolean("presets-1.0.1",true).putBoolean("presets-tv-2.1.0",true).putBoolean("presets-bestbox-3.0.0",true).apply();
+            if(!prefs.contains("sources")||!prefs.getBoolean("presets-bestbox-3.1.0",false)){
+                prefs.edit().putString("sources",asset(context,"default-sources.json").toString()).putBoolean("presets-1.0.1",true).putBoolean("presets-tv-2.1.0",true).putBoolean("presets-bestbox-3.0.0",true).putBoolean("presets-bestbox-3.1.0",true).apply();
             }
         }catch(Exception ignored){/* Leave the migration unmarked so a later initialization can retry. */}
     }

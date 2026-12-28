@@ -1,16 +1,17 @@
 {
-  "versionCode": 50,
-  "versionName": "3.0.0-tv",
-  "tag": "v3.0.0",
-  "apkName": "BestBox-v3.0.0-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.0.0/BestBox-v3.0.0-tv.apk",
-  "sha256": "504c82c8f5acdcbe1aff024010b8eaaf2bc390427818fc30ee0126b2f580abe7",
-  "sizeBytes": 4496703,
-  "publishedAt": "2026-12-27",
+  "versionCode": 51,
+  "versionName": "3.1.0-tv",
+  "tag": "v3.1.0",
+  "apkName": "BestBox-v3.1.0-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.1.0/BestBox-v3.1.0-tv.apk",
+  "sha256": "f3161d7e5d6b2ba15b38a40207f6cce1d8632c0ff3d58abeb031c19ecf3aa5bd",
+  "sizeBytes": 4317726,
+  "publishedAt": "2026-12-28",
   "notes": [
-    "全新 Google TV / Material Design 3 视觉与四色棱镜 BestBox 图标及 16:9 电视横幅",
-    "彻底修复返回键播放器留在后台及需多次按返回才能退出的问题",
-    "新增连接/缓冲超时看门狗与多线路、跨片源自动跳转机制",
-    "新增独立「IPv6 高清直播」栏目（CCTV、各地卫视、地方频道、港澳台、国际高清），每次启动自动从 GitHub 同步测活并剔除失效源"
+    "全新 Apple TV+ 液态毛玻璃质感界面（首页新增玻璃精选 Hero 横幅、毛玻璃卡片与纯白磨砂聚焦胶囊）",
+    "全新 Disney+ 可展开毛玻璃侧边栏（左侧发光竖条指示器，聚焦自动展开图标+文字，进内容区自动收起）",
+    "全新极简扁平 BEST 字母应用图标与 16:9 电视横幅",
+    "精简合并为单个「电视台」栏目并全面切换为纯 IPv4 高清直播源（严格过滤 IPv6，适配关闭 IPv6 的家庭网络，启动自动测活去无效）",
+    "升级 Apple TV+ 悬浮毛玻璃播放控制坞，保持单次返回即停播退出与超时自动切源"
   ]
 }

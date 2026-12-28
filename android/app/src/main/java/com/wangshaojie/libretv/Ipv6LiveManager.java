@@ -10,25 +10,20 @@ import java.util.concurrent.atomic.*;
 import java.util.regex.*;
 
 /**
- * GitHub IPv6 高清直播源聚合、智能分类与启动自动测活去无效引擎。
+ * GitHub IPv4 高清「电视台」直播源聚合、智能分类与启动自动测活去无效引擎。
  *
- * 覆盖五大高清分类（全部优先纯 IPv6 字面量与 IPv6 双栈高清流）：
- *   1. CCTV 央视（CCTV-1~17 / 5+ / 4K / 8K / CGTN / CHC）
- *   2. 各地卫视（各省高清卫视全覆盖）
- *   3. 地方频道（各省市高清地方电视台）
- *   4. 港澳台（凤凰 / TVB 翡翠明珠 / ViuTV / HOY / RTHK / 澳视 / 东森 / TVBS / 中天 / 民视 / 三立等）
- *   5. 国际高清（NHK / BBC / CNN / Bloomberg / DW / France24 / Al Jazeera / CNA / HBO / Discovery 等）
- *
- * 每次启动 App 时在后台自动：
- *   - 并发拉取 GitHub 活跃 IPv6 M3U 仓库（自动走 Raw / jsDelivr / gh-proxy 多镜像容错）；
- *   - 清洗去重、归并同一频道多条高清线路（IPv6 优先 + 延迟升序）；
- *   - 并发测活每个流地址：自动剔除超时 / 404 / 失效源，保留并补充最新有效源。
+ * 专为关闭 IPv6 的家庭宽带（如为观看 Netflix 关闭 IPv6）打造：
+ *   - 严格过滤纯 IPv6 字面量地址（http://[...]），仅保留 IPv4 可达高清流；
+ *   - 聚合 GitHub 活跃 IPv4 高清仓库 + 用户在「源管理」添加的自定义直播 M3U；
+ *   - 自动归类五大高清分类：CCTV 央视 / 各地卫视 / 地方频道 / 港澳台 / 国际高清；
+ *   - 每次启动 App 自动在后台拉取最新源并并发测活：剔除失效/超时链接，保留并加入最新有效源，
+ *     同一频道自动归并多条 IPv4 线路按最低延迟排序，播放超时无缝自动切线。
  */
 public final class Ipv6LiveManager {
-    public static final String CACHE_KEY = "ipv6-live-validated";
-    public static final String STATS_KEY = "ipv6-live-stats";
+    public static final String CACHE_KEY = "ipv4-live-validated";
+    public static final String STATS_KEY = "ipv4-live-stats";
 
-    public static final String CAT_ALL = "全部高清";
+    public static final String CAT_ALL = "全部频道";
     public static final String CAT_CCTV = "CCTV 央视";
     public static final String CAT_SATELLITE = "各地卫视";
     public static final String CAT_LOCAL = "地方频道";
@@ -42,7 +37,7 @@ public final class Ipv6LiveManager {
     static final class Feed {
         final String name;
         final String url;
-        final String hintCategory; // null = auto classify
+        final String hintCategory;
         Feed(String name, String url, String hintCategory) {
             this.name = name;
             this.url = url;
@@ -50,20 +45,20 @@ public final class Ipv6LiveManager {
         }
     }
 
-    /** 精选活跃 GitHub IPv6 高清直播源仓库清单 */
+    /** 精选活跃 GitHub / CDN IPv4 高清直播源清单（全部实测 IPv4 可达） */
     static final Feed[] FEEDS = {
-            new Feed("alantang IPv6", "https://raw.githubusercontent.com/alantang1977/iptv_api/main/output/live_ipv6.m3u", null),
-            new Feed("Guovin IPv6", "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv6/result.m3u", null),
-            new Feed("suxuang IPv6", "https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv6.m3u", null),
-            new Feed("fanmingming IPv6", "https://raw.githubusercontent.com/fanmingming/live/main/tv/m3u/ipv6.m3u", null),
-            new Feed("Rivens7 IPv6", "https://raw.githubusercontent.com/Rivens7/Livelist/main/IPTV.m3u", null),
+            new Feed("alantang IPv4", "https://raw.githubusercontent.com/alantang1977/iptv_api/main/output/live_ipv4.m3u", null),
+            new Feed("suxuang IPv4", "https://raw.githubusercontent.com/suxuang/myIPTV/main/ipv4.m3u", null),
+            new Feed("Guovin IPv4", "https://raw.githubusercontent.com/Guovin/iptv-api/gd/output/ipv4/result.m3u", null),
+            new Feed("zbds IPv4", "https://live.zbds.top/tv/iptv4.m3u", null),
+            new Feed("aptv IPv4", "https://raw.githubusercontent.com/Kimentanm/aptv/master/m3u/iptv.m3u", null),
+            new Feed("ChinaIPTV 国内", "https://raw.githubusercontent.com/hujingguang/ChinaIPTV/main/cnTV_AutoUpdate.m3u8", null),
             new Feed("ChinaIPTV 香港", "https://raw.githubusercontent.com/hujingguang/ChinaIPTV/main/HongKong.m3u8", CAT_HK_MO_TW),
             new Feed("ChinaIPTV 台湾", "https://raw.githubusercontent.com/hujingguang/ChinaIPTV/main/TaiWan.m3u8", CAT_HK_MO_TW),
             new Feed("ChinaIPTV 澳门", "https://raw.githubusercontent.com/hujingguang/ChinaIPTV/main/Macao.m3u8", CAT_HK_MO_TW),
             new Feed("ChinaIPTV 国际", "https://raw.githubusercontent.com/hujingguang/ChinaIPTV/main/Global.m3u8", CAT_INTL),
             new Feed("iptv-org HK", "https://iptv-org.github.io/iptv/countries/hk.m3u", CAT_HK_MO_TW),
             new Feed("iptv-org TW", "https://iptv-org.github.io/iptv/countries/tw.m3u", CAT_HK_MO_TW),
-            new Feed("iptv-org MO", "https://iptv-org.github.io/iptv/countries/mo.m3u", CAT_HK_MO_TW),
             new Feed("iptv-org 国际新闻", "https://iptv-org.github.io/iptv/categories/news.m3u", CAT_INTL)
     };
 
@@ -72,7 +67,6 @@ public final class Ipv6LiveManager {
         public int validRoutes;
         public int removedRoutes;
         public int addedChannels;
-        public boolean ipv6NetworkOk = true;
         public long updatedAt;
         public String message = "";
 
@@ -83,7 +77,6 @@ public final class Ipv6LiveManager {
                  .put("validRoutes", validRoutes)
                  .put("removedRoutes", removedRoutes)
                  .put("addedChannels", addedChannels)
-                 .put("ipv6NetworkOk", ipv6NetworkOk)
                  .put("updatedAt", updatedAt)
                  .put("message", message);
             } catch (Exception ignored) {}
@@ -97,7 +90,6 @@ public final class Ipv6LiveManager {
             s.validRoutes = j.optInt("validRoutes", 0);
             s.removedRoutes = j.optInt("removedRoutes", 0);
             s.addedChannels = j.optInt("addedChannels", 0);
-            s.ipv6NetworkOk = j.optBoolean("ipv6NetworkOk", true);
             s.updatedAt = j.optLong("updatedAt", 0L);
             s.message = j.optString("message", "");
             return s;
@@ -143,7 +135,7 @@ public final class Ipv6LiveManager {
             "NHK", "BBC", "CNN", "BLOOMBERG", "DW", "FRANCE 24", "FRANCE24", "EURONEWS", "AL JAZEERA", "ALJAZEERA",
             "CGTN", "CNA", "CHANNEL NEWS ASIA", "KBS", "ARIRANG", "DISCOVERY", "NAT GEO", "NATIONAL GEOGRAPHIC",
             "HBO", "FOX", "ESPN", "SKY NEWS", "CNBC", "ABC NEWS", "CBS NEWS", "NBC", "MSNBC", "RT ", "RT-",
-            "WION", "TRT", "ARTE", "TV5", "MTV", "ANIMAL PLANET", "HISTORY", "SONY", "AXN", "EUROSPORT", "BEIN", "FASHION"
+            "WION", "TRT", "ARTE", "TV5", "MTV", "ANIMAL PLANET", "HISTORY", "SONY", "AXN", "EUROSPORT", "BEIN"
     };
 
     private static final String[] JUNK_KEYWORDS = {
@@ -173,7 +165,7 @@ public final class Ipv6LiveManager {
         return out;
     }
 
-    /** 判断频道条目是否属于可收录的 IPv6 高清直播流（排除纯 IPv4 数字地址、垃圾条目和标清/广播）。 */
+    /** 判断频道条目是否为 IPv4 高清可用流：严格剔除纯 IPv6 字面量地址、垃圾条目和标清/广播。 */
     public static boolean isEligible(Catalog.Item item) {
         if (item == null || item.url == null || item.url.isEmpty()) return false;
         String title = item.title == null ? "" : item.title.trim();
@@ -183,24 +175,22 @@ public final class Ipv6LiveManager {
         for (String junk : JUNK_KEYWORDS) {
             if (up.contains(junk) || title.contains(junk)) return false;
         }
-        // IPv6 专区只接收 IPv6 字面量地址或域名（双栈/CDN IPv6），排除纯 IPv4 数字直连
-        if (Catalog.isIpv4Literal(item.url)) return false;
+        // 家庭宽带关闭 IPv6，严格剔除所有纯 IPv6 字面量地址
+        if (Catalog.isIpv6Literal(item.url)) return false;
         return Catalog.httpUrl(item.url, null) != null;
     }
 
-    /** 规范化频道名称，便于将不同仓库的同一频道自动合并为多线路备援。 */
+    /** 规范化频道名称，将不同仓库同一频道归并为多条 IPv4 备援线路。 */
     public static String canonicalName(String raw) {
         if (raw == null) return "";
         String s = raw.trim();
-        // 去掉常见括号标签与清晰度/运营商后缀
         s = s.replaceAll("\\[[^\\]]*\\]", "")
              .replaceAll("【[^】]*】", "")
              .replaceAll("「[^」]*」", "")
-             .replaceAll("\\((?i)(hd|fhd|uhd|4k|1080p|720p|ipv6|v6|备用|高码|高清|超清|移动|联通|电信|画质)\\)", "")
-             .replaceAll("(?i)\\s*(FHD|UHD|1080P|720P|IPv6|IPV6|V6|高清|超清|蓝光|高码|原画|备用\\d*|线路\\d*)$", "")
+             .replaceAll("\\((?i)(hd|fhd|uhd|4k|1080p|720p|ipv4|ipv6|v4|v6|备用|高码|高清|超清|移动|联通|电信|画质)\\)", "")
+             .replaceAll("(?i)\\s*(FHD|UHD|1080P|720P|IPv4|IPV4|IPv6|IPV6|V4|V6|高清|超清|蓝光|高码|原画|备用\\d*|线路\\d*)$", "")
              .replaceAll("(?i)\\s+HD$", "")
              .trim();
-        // 统一 CCTV 命名
         Matcher m = CCTV_NUM.matcher(s);
         if (m.find()) {
             String num = m.group(1);
@@ -211,7 +201,6 @@ public final class Ipv6LiveManager {
         }
         if (s.toUpperCase(Locale.ROOT).contains("CCTV") && s.toUpperCase(Locale.ROOT).contains("4K")) return "CCTV-4K 超高清";
         if (s.toUpperCase(Locale.ROOT).contains("CCTV") && s.toUpperCase(Locale.ROOT).contains("8K")) return "CCTV-8K 超高清";
-        // 统一常见卫视名
         if (s.endsWith("卫视台")) s = s.substring(0, s.length() - 1);
         if (s.equals("上海卫视") || s.equals("东方卫视高清")) s = "东方卫视";
         if (s.equals("福建东南卫视")) s = "东南卫视";
@@ -246,20 +235,18 @@ public final class Ipv6LiveManager {
         }
     }
 
-    /** 将频道自动归入五大高清分类之一；不匹配或低质量返回 null。 */
+    /** 将频道自动归入五大高清分类之一。 */
     public static String classify(String title, String rawGroup, String hintCategory) {
         String t = title == null ? "" : title.trim();
         String g = rawGroup == null ? "" : rawGroup.trim();
         String upT = t.toUpperCase(Locale.ROOT);
         String upG = g.toUpperCase(Locale.ROOT);
 
-        // 1. CCTV 央视
         if (upT.contains("CCTV") || upT.startsWith("CHC") || upT.contains("风云剧场") || upT.contains("第一剧场")
                 || upT.contains("怀旧剧场") || upT.contains("国防军事") || upT.contains("央视")
                 || (upT.startsWith("CGTN") && !CAT_INTL.equals(hintCategory))) {
             return CAT_CCTV;
         }
-        // 2. 港澳台（优先于卫视判断，避免凤凰卫视/香港卫视/澳亚卫视误落国内卫视）
         for (String kw : HK_MO_TW_KEYWORDS) {
             if (upT.contains(kw) || t.contains(kw)) return CAT_HK_MO_TW;
         }
@@ -267,21 +254,17 @@ public final class Ipv6LiveManager {
                 || CAT_HK_MO_TW.equals(hintCategory)) {
             return CAT_HK_MO_TW;
         }
-        // 3. 各地卫视
         if (t.contains("卫视") || g.contains("卫视")) {
             return CAT_SATELLITE;
         }
-        // 4. 国际高清
         for (String kw : INTL_KEYWORDS) {
             if (upT.contains(kw) || t.contains(kw)) return CAT_INTL;
         }
         if (g.contains("国际") || g.contains("海外") || g.contains("欧美") || upG.contains("NEWS")
                 || CAT_INTL.equals(hintCategory)) {
-            // 国际源只筛选主流知名国际台或明确高清频道，避免塞入几百个冷门小台
             if (CAT_INTL.equals(hintCategory) && !isWellKnownInternational(upT)) return null;
             return CAT_INTL;
         }
-        // 5. 国内地方台
         if (g.contains("地方") || g.contains("省") || g.contains("市") || g.contains("频道")) {
             for (String kw : LOCAL_KEYWORDS) {
                 if (upT.contains(kw) || t.contains(kw) || g.contains(kw)) return CAT_LOCAL;
@@ -300,23 +283,36 @@ public final class Ipv6LiveManager {
         return false;
     }
 
-    /** 启动或手动触发：后台并发拉取 GitHub IPv6 源 + 测活去无效 + 合并多线路 + 持久化。 */
+    /** 每次启动或手动刷新：并发拉取 GitHub IPv4 仓库 + 自定义直播源 → 测活剔除失效 → 保留有效并按延迟排序。 */
     public static void syncAndPrune(Store store, AtomicBoolean cancelled, SyncListener listener) {
         if (store == null) return;
         List<Catalog.Item> previous = store.cached(CACHE_KEY);
         Set<String> prevNames = new HashSet<>();
         for (Catalog.Item it : previous) prevNames.add(Catalog.titleKey(it.title));
 
-        notifyProgress(listener, "正在同步 GitHub IPv6 高清直播源…");
+        notifyProgress(listener, "正在同步 GitHub IPv4 高清电视台源…");
 
-        // 阶段 1：并发拉取所有 GitHub 仓库
+        // 合并内置精选 IPv4 仓库 + 用户在「源管理」启用的自定义直播源
+        List<Feed> allFeeds = new ArrayList<>(Arrays.asList(FEEDS));
+        Set<String> feedUrls = new HashSet<>();
+        for (Feed f : FEEDS) feedUrls.add(f.url);
+        JSONArray configured = store.array("sources");
+        for (int i = 0; i < configured.length(); i++) {
+            JSONObject s = configured.optJSONObject(i);
+            if (s == null || !"live".equals(s.optString("type")) || !s.optBoolean("enabled", true)) continue;
+            String u = s.optString("url", "").trim();
+            if (!u.isEmpty() && !Catalog.isIpv6Literal(u) && feedUrls.add(u)) {
+                allFeeds.add(new Feed(s.optString("name", "自定义直播"), u, null));
+            }
+        }
+
+        // 阶段 1：并发拉取所有 IPv4 M3U 订阅
         ExecutorService fetchPool = Executors.newFixedThreadPool(6);
         List<Future<List<Catalog.Item>>> futures = new ArrayList<>();
-        for (Feed feed : FEEDS) {
+        for (Feed feed : allFeeds) {
             futures.add(fetchPool.submit(() -> fetchFeed(feed, cancelled)));
         }
 
-        // 按「分类 + 规范名」归并候选线路
         final Map<String, ChannelBucket> buckets = new LinkedHashMap<>();
         int feedsOk = 0;
         for (int i = 0; i < futures.size(); i++) {
@@ -325,7 +321,7 @@ public final class Ipv6LiveManager {
                 List<Catalog.Item> list = futures.get(i).get(16, TimeUnit.SECONDS);
                 if (list != null && !list.isEmpty()) {
                     feedsOk++;
-                    Feed feed = FEEDS[i];
+                    Feed feed = allFeeds.get(i);
                     for (Catalog.Item raw : list) {
                         if (!isEligible(raw)) continue;
                         String canon = canonicalName(raw.title);
@@ -348,71 +344,51 @@ public final class Ipv6LiveManager {
         if (cancelled != null && cancelled.get()) return;
         if (buckets.isEmpty()) {
             SyncStats st = SyncStats.from(store.object(STATS_KEY));
-            st.message = previous.isEmpty() ? "暂未拉取到 GitHub IPv6 源，请检查网络" : "网络波动，继续使用上次已验证的 " + previous.size() + " 个频道";
+            st.message = previous.isEmpty() ? "暂未拉取到 IPv4 电视台源，请检查网络" : "网络波动，继续使用上次已验证的 " + previous.size() + " 个频道";
             if (listener != null) listener.onUpdated(previous, st, true);
             return;
         }
 
-        // 对候选频道排序并限制最大单台测活线路数（每台最多 5 条，IPv6 字面量排最前）
-        List<ChannelBucket> ordered = sortBuckets(new ArrayList<>(buckets.values()));
-        // 限制国际与地方台总量，保证启动测活 10~20 秒内完成、体验丝滑
-        ordered = capBuckets(ordered);
+        List<ChannelBucket> ordered = capBuckets(sortBuckets(new ArrayList<>(buckets.values())));
 
-        // 若本地尚无缓存，先推送一版未测活预览，让界面秒开有内容
         if (previous.isEmpty()) {
             List<Catalog.Item> preview = buildItemsFromBuckets(ordered, false);
             SyncStats preStats = new SyncStats();
             preStats.validChannels = preview.size();
-            preStats.message = "已从 " + feedsOk + " 个 GitHub 仓库拉取 " + preview.size() + " 台，正在测活剔除失效源…";
+            preStats.message = "已从 " + feedsOk + " 个 IPv4 源拉取 " + preview.size() + " 台，正在测活剔除失效源…";
             if (listener != null) listener.onUpdated(preview, preStats, false);
         } else {
-            notifyProgress(listener, "已拉取 " + ordered.size() + " 台，正在自动测活剔除无效源…");
+            notifyProgress(listener, "已拉取 " + ordered.size() + " 台 IPv4 候选频道，正在测活剔除失效源…");
         }
 
-        // 阶段 2：并发测活每个候选 URL（快速 HTTP/HLS 连通校验，IPv6 原生直连）
+        // 阶段 2：并发测活每条 IPv4 线路（移除超时/404/不可播，保留有效并记录真实延迟）
         final List<RouteCandidate> allRoutes = new ArrayList<>();
-        for (ChannelBucket b : ordered) {
-            allRoutes.addAll(b.routes);
-        }
+        for (ChannelBucket b : ordered) allRoutes.addAll(b.routes);
 
         final AtomicInteger checked = new AtomicInteger();
-        final AtomicInteger okV6Literal = new AtomicInteger();
-        final AtomicInteger triedV6Literal = new AtomicInteger();
         final AtomicInteger removed = new AtomicInteger();
         final JSONObject health = store.object("channel-health");
-        ExecutorService probePool = Executors.newFixedThreadPool(10);
+        ExecutorService probePool = Executors.newFixedThreadPool(12);
         CountDownLatch latch = new CountDownLatch(allRoutes.size());
 
         for (RouteCandidate rc : allRoutes) {
             probePool.execute(() -> {
                 try {
                     if (cancelled != null && cancelled.get()) return;
-                    if (rc.ipv6Literal) triedV6Literal.incrementAndGet();
                     long t0 = System.nanoTime();
-                    boolean alive = probeStream(rc.url, rc.headers, cancelled);
+                    boolean alive = probeStreamIpv4(rc.url, rc.headers, cancelled);
                     long ms = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
-                    rc.probed = true;
                     rc.alive = alive;
                     rc.latencyMs = ms;
-                    if (alive) {
-                        if (rc.ipv6Literal) okV6Literal.incrementAndGet();
-                        if (!rc.ipv6Literal) rc.hasIpv6Dns = hasAaaaRecord(rc.url);
-                        synchronized (health) {
-                            try {
-                                health.put(rc.url, new JSONObject().put("ok", true).put("millis", ms).put("time", System.currentTimeMillis()));
-                            } catch (Exception ignored) {}
-                        }
-                    } else {
-                        removed.incrementAndGet();
-                        synchronized (health) {
-                            try {
-                                health.put(rc.url, new JSONObject().put("ok", false).put("millis", ms).put("time", System.currentTimeMillis()));
-                            } catch (Exception ignored) {}
-                        }
+                    synchronized (health) {
+                        try {
+                            health.put(rc.url, new JSONObject().put("ok", alive).put("millis", ms).put("time", System.currentTimeMillis()));
+                        } catch (Exception ignored) {}
                     }
+                    if (!alive) removed.incrementAndGet();
                     int done = checked.incrementAndGet();
-                    if (done % 25 == 0 || done == allRoutes.size()) {
-                        notifyProgress(listener, "自动测活中 " + done + "/" + allRoutes.size() + " · 已剔除 " + removed.get() + " 条失效源");
+                    if (done % 30 == 0 || done == allRoutes.size()) {
+                        notifyProgress(listener, "IPv4 自动测活中 " + done + "/" + allRoutes.size() + " · 已剔除 " + removed.get() + " 条失效源");
                     }
                 } finally {
                     latch.countDown();
@@ -420,32 +396,20 @@ public final class Ipv6LiveManager {
             });
         }
 
-        try { latch.await(35, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        try { latch.await(38, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
         probePool.shutdownNow();
         if (cancelled != null && cancelled.get()) return;
 
-        // 判断当前设备网络是否具备公网 IPv6 出口
-        boolean ipv6NetworkReachable = triedV6Literal.get() == 0 || okV6Literal.get() > 0;
         List<Catalog.Item> validated = buildItemsFromBuckets(ordered, true);
-
-        // 如果设备当前无 IPv6 出口（例如纯 IPv4 测试网络）且有效频道极少，保留精选列表并提示用户开启路由器 IPv6
         SyncStats stats = new SyncStats();
         stats.updatedAt = System.currentTimeMillis();
-        stats.ipv6NetworkOk = ipv6NetworkReachable;
         stats.removedRoutes = removed.get();
 
-        if (!ipv6NetworkReachable && validated.size() < 12) {
-            // 仍保留测活通过的双栈台 + 精选 IPv6 清单作为兜底展示
-            Set<String> existingKeys = new HashSet<>();
-            for (Catalog.Item it : validated) existingKeys.add(it.group + "|" + Catalog.titleKey(it.title));
-            for (Catalog.Item fallback : buildItemsFromBuckets(ordered, false)) {
-                if (existingKeys.add(fallback.group + "|" + Catalog.titleKey(fallback.title))) {
-                    validated.add(fallback);
-                }
-            }
+        if (validated.isEmpty() && !previous.isEmpty()) {
+            validated = previous;
             stats.validChannels = validated.size();
             stats.validRoutes = countRoutes(validated);
-            stats.message = "已同步 " + validated.size() + " 台（当前网络暂未检测到 IPv6 出口，双栈高清台可直接播放）";
+            stats.message = "本次测活网络波动，保留上次已验证的 " + validated.size() + " 个 IPv4 频道";
         } else {
             int added = 0;
             for (Catalog.Item it : validated) {
@@ -454,8 +418,8 @@ public final class Ipv6LiveManager {
             stats.validChannels = validated.size();
             stats.validRoutes = countRoutes(validated);
             stats.addedChannels = added;
-            stats.message = "已自动更新 · 有效 " + stats.validChannels + " 台（" + stats.validRoutes
-                    + " 条高清线路）· 已移除 " + stats.removedRoutes + " 条失效源"
+            stats.message = "IPv4 自动更新完成 · 有效 " + stats.validChannels + " 台（" + stats.validRoutes
+                    + " 条线路）· 已移除 " + stats.removedRoutes + " 条失效源"
                     + (added > 0 && !previous.isEmpty() ? (" · 新增 " + added + " 台") : "");
         }
 
@@ -463,42 +427,6 @@ public final class Ipv6LiveManager {
         store.cache(CACHE_KEY, validated);
         store.putObject(STATS_KEY, stats.json());
         if (listener != null) listener.onUpdated(validated, stats, true);
-    }
-
-    /** 常规直播 M3U 订阅列表自动测活：移除失效频道，仅保留有效频道。 */
-    public static List<Catalog.Item> pruneRegularLive(Store store, List<Catalog.Item> raw, AtomicBoolean cancelled) {
-        if (raw == null || raw.isEmpty()) return Collections.emptyList();
-        // 限制单次后台自动测活最多 120 条，避免阻塞
-        List<Catalog.Item> sample = raw.size() > 120 ? raw.subList(0, 120) : raw;
-        final List<Catalog.Item> valid = Collections.synchronizedList(new ArrayList<>());
-        final JSONObject health = store.object("channel-health");
-        ExecutorService pool = Executors.newFixedThreadPool(8);
-        CountDownLatch latch = new CountDownLatch(sample.size());
-        for (Catalog.Item item : sample) {
-            pool.execute(() -> {
-                try {
-                    if (cancelled != null && cancelled.get()) return;
-                    long t0 = System.nanoTime();
-                    boolean ok = probeStream(item.url, item.headers, cancelled);
-                    long ms = Math.max(1L, (System.nanoTime() - t0) / 1_000_000L);
-                    synchronized (health) {
-                        try { health.put(item.url, new JSONObject().put("ok", ok).put("millis", ms).put("time", System.currentTimeMillis())); } catch (Exception ignored) {}
-                    }
-                    if (ok) valid.add(item);
-                } finally {
-                    latch.countDown();
-                }
-            });
-        }
-        try { latch.await(22, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
-        pool.shutdownNow();
-        store.putObject("channel-health", health);
-        // 保留顺序
-        Set<String> okUrls = new HashSet<>();
-        for (Catalog.Item it : valid) okUrls.add(it.url);
-        List<Catalog.Item> ordered = new ArrayList<>();
-        for (Catalog.Item it : sample) if (okUrls.contains(it.url)) ordered.add(it);
-        return ordered;
     }
 
     private static List<Catalog.Item> fetchFeed(Feed feed, AtomicBoolean cancelled) {
@@ -513,11 +441,12 @@ public final class Ipv6LiveManager {
         return Collections.emptyList();
     }
 
-    /** 轻量快速流媒体测活：3.5 秒超时，校验 HTTP 200 及合法 HLS/音视频流头。 */
-    private static boolean probeStream(String address, Map<String, String> headers, AtomicBoolean cancelled) {
+    /** 轻量 IPv4 直播流测活（3.5 秒超时，验证 HTTP 200 与真实流媒体/M3U8 数据）。 */
+    private static boolean probeStreamIpv4(String address, Map<String, String> headers, AtomicBoolean cancelled) {
         String current = address;
         for (int hop = 0; hop < 4; hop++) {
             if (cancelled != null && cancelled.get()) return false;
+            if (Catalog.isIpv6Literal(current)) return false;
             HttpURLConnection c = null;
             try {
                 URL url = new URL(current);
@@ -555,17 +484,6 @@ public final class Ipv6LiveManager {
         return false;
     }
 
-    private static boolean hasAaaaRecord(String url) {
-        try {
-            String host = Net.hostOf(url);
-            if (host == null) return false;
-            for (InetAddress addr : InetAddress.getAllByName(host)) {
-                if (addr instanceof Inet6Address) return true;
-            }
-        } catch (Exception ignored) {}
-        return false;
-    }
-
     private static List<Catalog.Item> buildItemsFromBuckets(List<ChannelBucket> buckets, boolean onlyAlive) {
         List<Catalog.Item> out = new ArrayList<>();
         for (ChannelBucket b : buckets) {
@@ -574,20 +492,15 @@ public final class Ipv6LiveManager {
                 if (!onlyAlive || r.alive) picked.add(r);
             }
             if (picked.isEmpty()) continue;
-            // IPv6 字面量最优先，其次按延迟升序
-            Collections.sort(picked, (a, c) -> {
-                if (a.ipv6Literal != c.ipv6Literal) return a.ipv6Literal ? -1 : 1;
-                if (a.hasIpv6Dns != c.hasIpv6Dns) return a.hasIpv6Dns ? -1 : 1;
-                return Long.compare(a.latencyMs, c.latencyMs);
-            });
+            Collections.sort(picked, (a, c) -> Long.compare(a.latencyMs, c.latencyMs));
             RouteCandidate best = picked.get(0);
             Catalog.Item item = new Catalog.Item();
             item.title = b.title;
             item.group = b.category;
             item.url = best.url;
             item.live = true;
-            item.ipv6 = best.ipv6Literal || best.hasIpv6Dns;
-            item.sourceName = "GitHub IPv6 高清";
+            item.ipv6 = false;
+            item.sourceName = "IPv4 高清源";
             item.source = CACHE_KEY;
             item.headers.putAll(best.headers);
             for (int i = 1; i < picked.size() && i < 6; i++) {
@@ -604,9 +517,7 @@ public final class Ipv6LiveManager {
             if (ca != cb) return Integer.compare(ca, cb);
             int ra = channelRank(a.category, a.title), rb = channelRank(b.category, b.title);
             if (ra != rb) return Integer.compare(ra, rb);
-            // 纯 IPv6 线路多的排前面
-            int va = a.ipv6Count(), vb = b.ipv6Count();
-            if (va != vb) return Integer.compare(vb, va);
+            if (a.routes.size() != b.routes.size()) return Integer.compare(b.routes.size(), a.routes.size());
             return a.title.compareToIgnoreCase(b.title);
         });
         return list;
@@ -614,9 +525,9 @@ public final class Ipv6LiveManager {
 
     private static List<ChannelBucket> capBuckets(List<ChannelBucket> sorted) {
         Map<String, Integer> limits = new HashMap<>();
-        limits.put(CAT_CCTV, 45);
-        limits.put(CAT_SATELLITE, 50);
-        limits.put(CAT_LOCAL, 70);
+        limits.put(CAT_CCTV, 40);
+        limits.put(CAT_SATELLITE, 48);
+        limits.put(CAT_LOCAL, 65);
         limits.put(CAT_HK_MO_TW, 55);
         limits.put(CAT_INTL, 45);
         Map<String, Integer> counts = new HashMap<>();
@@ -676,16 +587,12 @@ public final class Ipv6LiveManager {
     private static final class RouteCandidate {
         final String url;
         final Map<String, String> headers;
-        final boolean ipv6Literal;
-        boolean hasIpv6Dns;
-        boolean probed;
         boolean alive;
         long latencyMs = 9999L;
 
         RouteCandidate(String url, Map<String, String> headers) {
             this.url = url;
             this.headers = headers == null ? Collections.emptyMap() : new LinkedHashMap<>(headers);
-            this.ipv6Literal = Catalog.isIpv6Literal(url);
         }
     }
 
@@ -702,20 +609,7 @@ public final class Ipv6LiveManager {
 
         void addCandidate(String url, Map<String, String> headers) {
             if (!seen.add(url)) return;
-            RouteCandidate rc = new RouteCandidate(url, headers);
-            // 纯 IPv6 字面量插前面，每台最多保留 5 条候选
-            if (rc.ipv6Literal) {
-                routes.add(0, rc);
-                if (routes.size() > 5) routes.remove(routes.size() - 1);
-            } else if (routes.size() < 5) {
-                routes.add(rc);
-            }
-        }
-
-        int ipv6Count() {
-            int c = 0;
-            for (RouteCandidate r : routes) if (r.ipv6Literal) c++;
-            return c;
+            if (routes.size() < 4) routes.add(new RouteCandidate(url, headers));
         }
     }
 }

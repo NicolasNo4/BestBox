@@ -43,7 +43,13 @@ public final class MainActivity extends Activity {
     private volatile boolean ipv6SyncRunning = false;
     private String ipv6SyncStatusText = "";
     private List<Catalog.Item> ipv6Channels = new ArrayList<>();
-    private final Map<String, Button> navigation = new LinkedHashMap<>();
+    private final Map<String, View> navigation = new LinkedHashMap<>();
+    private final List<TextView> navLabels = new ArrayList<>();
+    private final Map<String, View> navBars = new LinkedHashMap<>();
+    private final Map<String, NavIcon> navIcons = new LinkedHashMap<>();
+    private LinearLayout navRail;
+    private TextView navBrandSub;
+    private boolean navExpanded = true;
     private final List<Future<?>> tasks = new ArrayList<>();
     private final Map<String, List<Catalog.Item>> grouped = new LinkedHashMap<>();
     private JSONObject channelHealth = new JSONObject();
@@ -97,69 +103,73 @@ public final class MainActivity extends Activity {
         root.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         Ui.inset(this, root);
 
-        // ---- 极窄 BT 风格深色左侧图标栏（TV）/ 底部导航栏（手机） ----
+        // ---- Disney+ 风格可展开毛玻璃侧边栏（TV）/ 底部玻璃导航栏（手机） ----
         LinearLayout nav = tv ? Ui.column(this) : Ui.row(this);
-        nav.setBackgroundColor(Ui.NAV_BG);
+        navRail = nav;
         if (tv) {
-            nav.setGravity(Gravity.CENTER_HORIZONTAL);
-            nav.setPadding(Ui.dp(this, 8), Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 12));
-            // 顶部 Google 四色 BestBox 品牌标
+            nav.setBackground(new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0xF00D111D, 0xEC080B13}));
+            nav.setGravity(Gravity.START);
+            nav.setPadding(Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 16));
+            // 顶部极简扁平 BEST 品牌标
+            LinearLayout brandRow = Ui.row(this);
+            brandRow.setGravity(Gravity.CENTER_VERTICAL);
+            brandRow.setPadding(Ui.dp(this, 6), 0, 0, Ui.dp(this, 20));
             ImageView mark = new ImageView(this);
-            mark.setImageDrawable(new Ui.BrandEmblemDrawable(Ui.dp(this, 34)));
-            mark.setScaleType(ImageView.ScaleType.CENTER);
-            LinearLayout.LayoutParams markLp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 36));
-            nav.addView(mark, markLp);
-            TextView brandName = Ui.label(this, "BestBox", 11, Ui.TEXT);
-            brandName.setTypeface(null, android.graphics.Typeface.BOLD);
-            brandName.setGravity(Gravity.CENTER);
-            LinearLayout.LayoutParams bnLp = new LinearLayout.LayoutParams(-2, -2);
-            bnLp.setMargins(0, Ui.dp(this, 2), 0, Ui.dp(this, 12));
-            nav.addView(brandName, bnLp);
+            mark.setImageDrawable(new Ui.BrandEmblemDrawable(Ui.dp(this, 42)));
+            mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            brandRow.addView(mark, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 36)));
+            navBrandSub = Ui.label(this, "BestBox", 15, Ui.TEXT);
+            navBrandSub.setTypeface(null, android.graphics.Typeface.BOLD);
+            navBrandSub.setPadding(Ui.dp(this, 10), 0, 0, 0);
+            brandRow.addView(navBrandSub);
+            nav.addView(brandRow);
         } else {
+            nav.setBackgroundColor(Ui.NAV_BG);
             nav.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         }
 
         String[] names = tv
-                ? new String[]{"首页", "电影", "剧集", "IPv6", "直播", "搜索", "我的"}
-                : new String[]{"首页", "电影", "IPv6", "直播", "搜索", "我的"};
+                ? new String[]{"首页", "电影", "剧集", "电视台", "搜索", "我的"}
+                : new String[]{"首页", "电影", "电视台", "搜索", "我的"};
         String[] keys = tv
-                ? new String[]{"home", "movie", "tv", "ipv6", "live", "search", "my"}
-                : new String[]{"home", "movie", "ipv6", "live", "search", "my"};
+                ? new String[]{"home", "movie", "tv", "live", "search", "my"}
+                : new String[]{"home", "movie", "live", "search", "my"};
         Runnable[] actions = tv
-                ? new Runnable[]{this::home, () -> browsePrimary("movie"), () -> browsePrimary("tv"), this::ipv6Live, this::live, this::search, this::mine}
-                : new Runnable[]{this::home, () -> browsePrimary("movie"), this::ipv6Live, this::live, this::search, this::mine};
+                ? new Runnable[]{this::home, () -> browsePrimary("movie"), () -> browsePrimary("tv"), this::live, this::search, this::mine}
+                : new Runnable[]{this::home, () -> browsePrimary("movie"), this::live, this::search, this::mine};
 
         for (int n = 0; n < names.length; n++) {
             final Runnable act = actions[n];
-            Button button = Ui.navigation(this, names[n], keys[n], () -> {
-                backStack.clear(); // 一级栏目平级切换时清掉旧子页返回栈，防止跨栏目返回错乱
-                act.run();
-            });
+            final String key = keys[n];
             if (tv) {
-                button.setOnKeyListener((v, keyCode, event) -> {
-                    if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && event.getAction() == KeyEvent.ACTION_DOWN) {
-                        return enterContentFromNav();
-                    }
-                    return false;
+                LinearLayout itemRow = buildDisneyNavItem(names[n], key, () -> {
+                    backStack.clear();
+                    act.run();
                 });
-            }
-            navigation.put(keys[n], button);
-            if (tv) {
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, 60), Ui.dp(this, 50));
-                lp.setMargins(0, 0, 0, Ui.dp(this, 5));
-                nav.addView(button, lp);
+                navigation.put(key, itemRow);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
+                lp.setMargins(0, Ui.dp(this, 3), 0, Ui.dp(this, 3));
+                nav.addView(itemRow, lp);
             } else {
+                Button button = Ui.navigation(this, names[n], key, () -> {
+                    backStack.clear();
+                    act.run();
+                });
+                navigation.put(key, button);
                 nav.addView(button, new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1));
             }
         }
         if (tv) {
             nav.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-            TextView ver = Ui.label(this, "4K", 10, Ui.ACCENT_LIGHT);
+            TextView ver = Ui.label(this, "TV", 10, Ui.FAINT);
             ver.setGravity(Gravity.CENTER);
+            ver.setPadding(Ui.dp(this, 16), 0, 0, 0);
             nav.addView(ver);
-            root.addView(nav, new LinearLayout.LayoutParams(Ui.dp(this, 82), -1));
+            root.addView(nav, new LinearLayout.LayoutParams(Ui.dp(this, 176), -1));
             View divider = new View(this);
-            divider.setBackgroundColor(Ui.LINE);
+            divider.setBackgroundColor(0x26FFFFFF);
             root.addView(divider, new LinearLayout.LayoutParams(1, -1));
         }
 
@@ -192,10 +202,14 @@ public final class MainActivity extends Activity {
                     && !(newFocus instanceof ScrollView) && !(newFocus instanceof HorizontalScrollView)) {
                 lastContentFocus = newFocus;
             }
+            if (tv && newFocus != null && navRail != null) {
+                boolean inNav = isDescendant(newFocus, navRail);
+                setDisneyNavExpanded(inNav);
+            }
         });
         main.addView(content, new LinearLayout.LayoutParams(-1, 0, 1));
         status = Ui.label(this, "", 12, Ui.FAINT);
-        status.setBackgroundColor(Ui.BG);
+        status.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         status.setMaxLines(1);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
         status.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
@@ -226,7 +240,7 @@ public final class MainActivity extends Activity {
         if (tv) clockTick.run();
         restorePage(b);
         if (!tv) { root.setFocusableInTouchMode(true); root.requestFocus(); }
-        // 每次打开 APP 自动后台同步 GitHub IPv6 高清源并测活移除无效源、加入有效源
+        // 每次打开 APP 自动后台同步 GitHub IPv4 高清电视台源并测活移除无效源、加入有效源
         startIpv6AutoSync(false);
         syncOfficialSources(false);
         checkUpdate(false);
@@ -333,9 +347,100 @@ public final class MainActivity extends Activity {
         backStack.push(page);
     }
 
+    /** Disney+ 风格侧栏菜单行：左侧发光竖条指示器 + 矢量图标 + 展开文字标签。 */
+    private LinearLayout buildDisneyNavItem(String title, String key, Runnable action) {
+        LinearLayout row = Ui.row(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 10), Ui.dp(this, 6));
+        Ui.focusable(row, this);
+        row.setClickable(true);
+        row.setContentDescription(title);
+
+        android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, Ui.glassRect(this, 0x38FFFFFF, 0x1EFFFFFF, 0x66FFFFFF, 1, 14));
+        bg.addState(new int[]{android.R.attr.state_selected}, Ui.glassRect(this, 0x1EFFFFFF, 0x0EFFFFFF, 0x26FFFFFF, 1, 14));
+        bg.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
+        row.setBackground(bg);
+
+        // Disney+ 经典左侧发光指示竖条
+        View bar = new View(this);
+        bar.setBackground(Ui.rounded(this, Ui.ACCENT, 0, 0, 999));
+        bar.setVisibility(View.INVISIBLE);
+        LinearLayout.LayoutParams barLp = new LinearLayout.LayoutParams(Ui.dp(this, 4), Ui.dp(this, 22));
+        barLp.setMargins(0, 0, Ui.dp(this, 12), 0);
+        row.addView(bar, barLp);
+        navBars.put(key, bar);
+
+        // 矢量图标
+        int sz = Ui.dp(this, 22);
+        NavIcon icon = new NavIcon(key, sz, Ui.MUTED);
+        navIcons.put(key, icon);
+        ImageView iv = new ImageView(this);
+        iv.setImageDrawable(icon);
+        iv.setScaleType(ImageView.ScaleType.CENTER);
+        row.addView(iv, new LinearLayout.LayoutParams(Ui.dp(this, 26), Ui.dp(this, 26)));
+
+        // 侧栏展开文字
+        TextView lbl = Ui.label(this, title, 15, Ui.MUTED);
+        lbl.setTypeface(null, android.graphics.Typeface.BOLD);
+        lbl.setSingleLine(true);
+        lbl.setPadding(Ui.dp(this, 14), 0, 0, 0);
+        row.addView(lbl, new LinearLayout.LayoutParams(0, -2, 1));
+        navLabels.add(lbl);
+
+        row.setTag(lbl);
+        row.setOnClickListener(v -> action.run());
+        row.setOnFocusChangeListener((v, focused) -> {
+            syncDisneyItemVisual(key, row, focused, row.isSelected());
+            if (focused) Ui.scale(v, 1.03f);
+            else Ui.scale(v, 1f);
+        });
+        row.setOnKeyListener((v, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && event.getAction() == KeyEvent.ACTION_DOWN) {
+                return enterContentFromNav();
+            }
+            return false;
+        });
+        return row;
+    }
+
+    private void syncDisneyItemVisual(String key, View item, boolean focused, boolean selected) {
+        View bar = navBars.get(key);
+        NavIcon ic = navIcons.get(key);
+        Object tag = item.getTag();
+        TextView lbl = tag instanceof TextView ? (TextView) tag : null;
+        if (bar != null) {
+            if (focused) {
+                bar.setBackground(Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
+                bar.setVisibility(View.VISIBLE);
+            } else if (selected) {
+                bar.setBackground(Ui.rounded(this, Ui.ACCENT, 0, 0, 999));
+                bar.setVisibility(View.VISIBLE);
+            } else {
+                bar.setVisibility(View.INVISIBLE);
+            }
+        }
+        int col = focused ? 0xFFFFFFFF : (selected ? Ui.TEXT : Ui.MUTED);
+        if (ic != null) ic.setColor(col);
+        if (lbl != null) lbl.setTextColor(col);
+    }
+
+    /** Disney+ 侧栏智能展收：焦点在侧栏时展开显示图标+文字，进入内容区后收起为极简图标栏。 */
+    private void setDisneyNavExpanded(boolean expanded) {
+        if (!Ui.tv(this) || navRail == null || navExpanded == expanded) return;
+        navExpanded = expanded;
+        ViewGroup.LayoutParams lp = navRail.getLayoutParams();
+        if (lp != null) {
+            lp.width = Ui.dp(this, expanded ? 176 : 74);
+            navRail.setLayoutParams(lp);
+        }
+        for (TextView lbl : navLabels) lbl.setVisibility(expanded ? View.VISIBLE : View.GONE);
+        if (navBrandSub != null) navBrandSub.setVisibility(expanded ? View.VISIBLE : View.GONE);
+    }
+
     private static boolean isPrimary(String key) {
         return key.equals("home") || key.equals("catalog:movie") || key.equals("catalog:tv")
-                || key.equals("ipv6") || key.equals("live") || key.equals("search") || key.equals("my");
+                || key.equals("live") || key.equals("search") || key.equals("my");
     }
 
     private void goTo(String key) {
@@ -343,8 +448,7 @@ public final class MainActivity extends Activity {
         try {
             if (key.equals("home")) home();
             else if (key.equals("search") || key.equals("vod")) search();
-            else if (key.equals("ipv6")) ipv6Live();
-            else if (key.equals("live")) live();
+            else if (key.equals("ipv6") || key.equals("live")) live();
             else if (key.equals("my")) mine();
             else if (key.startsWith("catalog:")) {
                 String rest = key.substring(8);
@@ -385,8 +489,16 @@ public final class MainActivity extends Activity {
         homeFavCount = favorites.size();
         boolean firstSection = true;
 
+        // ---- Apple TV+ 标志性顶部液态毛玻璃精选 Hero 卡片 ----
+        Catalog.Item heroItem = pickHomeHero(history, favorites);
+        if (heroItem != null && Ui.tv(this)) {
+            body.addView(buildAppleHomeHero(heroItem, !history.isEmpty() && history.get(0) == heroItem));
+            body.addView(Ui.gap(this, 14));
+            firstSection = false;
+        }
+
         if (!history.isEmpty()) {
-            LinearLayout recent = section(body, "最近观看", () -> saved("history"), true);
+            LinearLayout recent = section(body, "最近观看", () -> saved("history"), firstSection);
             posterRow(recent, "recent", history.subList(0, Math.min(10, history.size())));
             firstSection = false;
         }
@@ -400,7 +512,103 @@ public final class MainActivity extends Activity {
         homeSection(body, "热门电影", "movie", "热门", "recommend", token, false);
         homeSection(body, "热播剧集", "tv", "热门", "recommend", token, false);
         body.addView(Ui.gap(this, 24));
-        status.setText("按左键切换栏目 · 长按最近观看 / 收藏卡片可单条删除");
+        status.setText("按左键展开 Disney+ 侧边栏 · 长按卡片可单条管理");
+    }
+
+    private Catalog.Item pickHomeHero(List<Catalog.Item> history, List<Catalog.Item> favorites) {
+        List<Catalog.Item> topMovies = store.cached(Discover.key("movie", "豆瓣高分", "rank"));
+        if (!topMovies.isEmpty()) return topMovies.get(0);
+        List<Catalog.Item> hotMovies = store.cached(Discover.key("movie", "热门", "recommend"));
+        if (!hotMovies.isEmpty()) return hotMovies.get(0);
+        if (!favorites.isEmpty()) return favorites.get(0);
+        if (!history.isEmpty()) return history.get(0);
+        return null;
+    }
+
+    /** Apple TV+ 液态玻璃精选横幅卡片：半透磨砂容器 + 1dp 玻璃高光描边 + 纯白主操作胶囊。 */
+    private LinearLayout buildAppleHomeHero(Catalog.Item hero, boolean isResume) {
+        LinearLayout card = Ui.row(this);
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
+        card.setBackground(Ui.glassRect(this, 0x2CFFFFFF, 0x12FFFFFF, 0x3CFFFFFF, 1, 22));
+        card.setPadding(Ui.dp(this, 26), Ui.dp(this, 20), Ui.dp(this, 22), Ui.dp(this, 20));
+        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 198));
+        wrapLp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 82), 0);
+        card.setLayoutParams(wrapLp);
+
+        LinearLayout left = Ui.column(this);
+        left.setGravity(Gravity.CENTER_VERTICAL);
+
+        // 顶部 Apple TV+ 玻璃微标签
+        LinearLayout tagRow = Ui.row(this);
+        TextView eyebrow = Ui.label(this, isResume ? "● 继续观看" : "✦ 今日影院精选", 11, 0xFFF5F5F7);
+        eyebrow.setTypeface(null, android.graphics.Typeface.BOLD);
+        eyebrow.setBackground(Ui.glassRect(this, 0x380A84FF, 0x200A84FF, 0x6664B5FF, 1, 999));
+        eyebrow.setPadding(Ui.dp(this, 12), Ui.dp(this, 3), Ui.dp(this, 12), Ui.dp(this, 3));
+        tagRow.addView(eyebrow);
+        if (hero.rating != null && !hero.rating.isEmpty() && !"0".equals(hero.rating)) {
+            TextView r = Ui.label(this, "★ " + hero.rating, 11, Ui.RATING);
+            r.setTypeface(null, android.graphics.Typeface.BOLD);
+            r.setBackground(Ui.rounded(this, 0x26FFD60A, 0x44FFD60A, 1, 999));
+            r.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-2, -2);
+            rlp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+            tagRow.addView(r, rlp);
+        }
+        if (hero.category != null && !hero.category.isEmpty()) {
+            TextView cat = Ui.label(this, hero.category, 11, Ui.MUTED);
+            cat.setBackground(Ui.rounded(this, 0x22FFFFFF, 0x2EFFFFFF, 1, 999));
+            cat.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(-2, -2);
+            clp.setMargins(Ui.dp(this, 8), 0, 0, 0);
+            tagRow.addView(cat, clp);
+        }
+        left.addView(tagRow);
+        left.addView(Ui.gap(this, 10));
+
+        TextView titleView = Ui.label(this, hero.title, 26, Ui.TEXT);
+        titleView.setTypeface(null, android.graphics.Typeface.BOLD);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        left.addView(titleView);
+        left.addView(Ui.gap(this, 6));
+
+        String desc = !hero.remarks.isEmpty() ? hero.remarks : "精选高清多源点播 · 播放超时自动切换流畅源";
+        TextView sub = Ui.label(this, desc, 13, Ui.MUTED);
+        sub.setSingleLine(true);
+        sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        left.addView(sub);
+        left.addView(Ui.gap(this, 16));
+
+        LinearLayout btns = Ui.row(this);
+        btns.setClipChildren(false);
+        btns.addView(Ui.actionPrimary(this, "play", isResume ? "继续观看" : "立即观看", () -> open(hero)));
+        Button tvShortcut = Ui.outlineIcon(this, "live", "进入电视台", this::live);
+        LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) tvShortcut.getLayoutParams();
+        slp.leftMargin = Ui.dp(this, 10);
+        btns.addView(tvShortcut, slp);
+        left.addView(btns);
+
+        card.addView(left, new LinearLayout.LayoutParams(0, -1, 1));
+
+        // 右侧玻璃框海报预览
+        FrameLayout art = new FrameLayout(this);
+        Ui.clipRound(art, 14);
+        LinearLayout ph = Ui.column(this);
+        ph.setGravity(Gravity.CENTER);
+        ph.addView(Ui.label(this, "", 28, Ui.TEXT));
+        ph.addView(new View(this), new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 2)));
+        ph.addView(Ui.label(this, "", 10, Ui.MUTED));
+        art.addView(ph, new FrameLayout.LayoutParams(-1, -1));
+        Ui.bindMorandiPlaceholder(this, art, ph, hero);
+        ImageView poster = new ImageView(this);
+        poster.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        art.addView(poster, new FrameLayout.LayoutParams(-1, -1));
+        if (!hero.poster.isEmpty()) Images.load(this, hero.poster, poster);
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(Ui.dp(this, 114), Ui.dp(this, 158));
+        artLp.setMargins(Ui.dp(this, 18), 0, 0, 0);
+        card.addView(art, artLp);
+        return card;
     }
 
     private LinearLayout section(LinearLayout parent, String name, Runnable more, boolean first) {
@@ -832,17 +1040,17 @@ public final class MainActivity extends Activity {
         if (searchView != null) searchView.searchNamed(name);
     }
 
-    // ================= IPv6 高清直播专区（GitHub 自动同步 + 启动自动测活去无效） =================
+    // ================= 统一「电视台」栏目（纯 IPv4 高清源 · GitHub 自动更新测活去无效） =================
 
     private void startIpv6AutoSync(boolean manual) {
         if (ipv6SyncRunning) {
-            if (manual) Ui.toast(this, "正在同步并测活 GitHub IPv6 源，请稍候…");
+            if (manual) Ui.toast(this, "正在同步并测活 IPv4 高清电视台源，请稍候…");
             return;
         }
         ipv6SyncRunning = true;
-        ipv6SyncStatusText = "正在从 GitHub 同步 IPv6 高清源并自动剔除失效链接…";
+        ipv6SyncStatusText = "正在自动更新 IPv4 高清电视台源并剔除失效线路…";
         updateIpv6Banner();
-        if (manual) Ui.toast(this, "开始刷新并测活 IPv6 高清直播源…");
+        if (manual) Ui.toast(this, "开始刷新并测活 IPv4 高清电视台源…");
         ipv6SyncExecutor.submit(() -> {
             try {
                 Ipv6LiveManager.syncAndPrune(store, ipv6SyncCancelled, new Ipv6LiveManager.SyncListener() {
@@ -861,7 +1069,7 @@ public final class MainActivity extends Activity {
                             ipv6SyncStatusText = stats.message;
                             if (done) ipv6SyncRunning = false;
                             updateIpv6Banner();
-                            if ("ipv6".equals(page)) {
+                            if ("live".equals(page)) {
                                 renderIpv6Categories();
                                 filterIpv6();
                             }
@@ -878,43 +1086,47 @@ public final class MainActivity extends Activity {
     }
 
     private void updateIpv6Banner() {
-        if (ipv6SyncBanner != null && "ipv6".equals(page)) {
-            ipv6SyncBanner.setText(ipv6SyncStatusText.isEmpty() ? "每次打开自动更新并移除无效源" : ipv6SyncStatusText);
+        if (ipv6SyncBanner != null && "live".equals(page)) {
+            ipv6SyncBanner.setText(ipv6SyncStatusText.isEmpty() ? "每次打开自动更新 IPv4 有效源并移除失效源" : ipv6SyncStatusText);
         }
     }
 
-    private void ipv6Live() {
-        reset("ipv6");
+    private void live() {
+        reset("live");
         boolean tv = Ui.tv(this);
         if (ipv6Channels.isEmpty()) ipv6Channels = store.cached(Ipv6LiveManager.CACHE_KEY);
 
-        // 顶栏：Google TV 风格 IPv6 专区标题 + 自动同步状态胶囊 + 立即测活按钮
+        // 顶栏：Apple TV+ 玻璃状态胶囊 + 刷新测活按钮
         LinearLayout top = Ui.row(this);
-        top.setPadding(Ui.dp(this, 4), 0, tv ? Ui.dp(this, 86) : 0, Ui.dp(this, 8));
-        TextView badge = Ui.label(this, "IPv6 HD", 11, 0xFF81C995);
+        top.setBackground(Ui.glassRect(this, 0x24FFFFFF, 0x10FFFFFF, Ui.GLASS_RIM, 1, 18));
+        top.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(-1, -2);
+        topLp.setMargins(0, 0, tv ? Ui.dp(this, 82) : 0, Ui.dp(this, 10));
+
+        TextView badge = Ui.label(this, "IPv4 HD", 11, 0xFF7CE8A0);
         badge.setTypeface(null, android.graphics.Typeface.BOLD);
-        badge.setBackground(Ui.rounded(this, 0x2634A853, 0x6634A853, 1, 999));
+        badge.setBackground(Ui.rounded(this, 0x2630D158, 0x5530D158, 1, 999));
         badge.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
-        bLp.setMargins(0, 0, Ui.dp(this, 10), 0);
+        bLp.setMargins(0, 0, Ui.dp(this, 12), 0);
         top.addView(badge, bLp);
 
         ipv6SyncBanner = Ui.label(this,
-                ipv6SyncStatusText.isEmpty() ? "正在准备 IPv6 高清直播源…" : ipv6SyncStatusText,
-                13, Ui.MUTED);
+                ipv6SyncStatusText.isEmpty() ? "正在准备 IPv4 高清电视台源…" : ipv6SyncStatusText,
+                13, Ui.TEXT);
         ipv6SyncBanner.setSingleLine(true);
         ipv6SyncBanner.setEllipsize(android.text.TextUtils.TruncateAt.END);
         top.addView(ipv6SyncBanner, new LinearLayout.LayoutParams(0, -2, 1));
 
         top.addView(Ui.softIcon(this, "retry", "刷新测活", () -> startIpv6AutoSync(true)));
-        content.addView(top);
+        content.addView(top, topLp);
 
-        // 五大分类胶囊（全部高清 / CCTV 央视 / 各地卫视 / 地方频道 / 港澳台 / 国际高清）
+        // 六大分类玻璃胶囊（全部频道 / CCTV 央视 / 各地卫视 / 地方频道 / 港澳台 / 国际高清）
         ipv6CatRow = Ui.row(this);
         HorizontalScrollView catScroll = Ui.hScroll(this, ipv6CatRow);
         catScroll.setTag("h:ipv6Cat");
         content.addView(catScroll);
-        content.addView(Ui.gap(this, 8));
+        content.addView(Ui.gap(this, 10));
 
         createList();
         renderIpv6Categories();
@@ -923,7 +1135,7 @@ public final class MainActivity extends Activity {
     }
 
     private void renderIpv6Categories() {
-        if (ipv6CatRow == null || !"ipv6".equals(page)) return;
+        if (ipv6CatRow == null || !"live".equals(page)) return;
         Map<String, Integer> counts = new HashMap<>();
         for (Catalog.Item it : ipv6Channels) {
             counts.put(it.group, (counts.containsKey(it.group) ? counts.get(it.group) : 0) + 1);
@@ -951,143 +1163,15 @@ public final class MainActivity extends Activity {
         }
         refresh();
         if (shown.isEmpty()) {
-            status.setText(ipv6SyncRunning ? "正在从 GitHub 筛选并测活 IPv6 高清频道，请稍候…" : "当前分类暂无频道，可点击「刷新测活」重新拉取");
+            status.setText(ipv6SyncRunning ? "正在从 GitHub 筛选并测活 IPv4 高清电视台，请稍候…" : "当前分类暂无频道，可点击「刷新测活」重新拉取");
         } else {
-            status.setText(ipv6Category + " · 共 " + shown.size() + " 个高清频道 · 播放超时自动切换备用线路");
+            status.setText(ipv6Category + " · 共 " + shown.size() + " 个 IPv4 高清频道 · 超时自动切换备用线路");
         }
-    }
-
-    // ================= 直播 =================
-
-    private void live() {
-        reset("live");
-        onlyAvailable = false;
-        liveSources = sourcesOf("live");
-        sourceRow = Ui.row(this);
-        for (int n = 0; n < liveSources.size(); n++) {
-            final JSONObject source = liveSources.get(n);
-            final int index = n;
-            Button b = Ui.chipOutline(this, source.optString("name"), false, () -> {
-                liveSourceIndex = index;
-                markChip(sourceRow, index);
-                loadLive(source);
-            });
-            sourceRow.addView(b);
-        }
-        if (liveSources.isEmpty()) sourceRow.addView(Ui.label(this, "请先在「我的 → 源管理」添加直播 M3U 源", 13, Ui.MUTED));
-        HorizontalScrollView sourceScroll = Ui.hScroll(this, sourceRow);
-        if (Ui.tv(this)) sourceScroll.setPadding(0, 0, Ui.dp(this, 80), 0);
-        sourceScroll.setTag("h:liveSource");
-
-        groupRow = Ui.row(this);
-        HorizontalScrollView groupScroll = Ui.hScroll(this, groupRow);
-        groupScroll.setTag("h:liveGroup");
-
-        LinearLayout pickers = Ui.column(this);
-        pickers.addView(sourceScroll);
-        pickers.addView(groupScroll);
-        content.addView(pickers);
-
-        LinearLayout actions = Ui.row(this);
-        actions.addView(Ui.soft(this, "当前列表测活", () -> {
-            if (!shown.isEmpty()) ProbeActivity.channels(this, new ArrayList<>(shown));
-            else Ui.toast(this, "请先载入频道");
-        }));
-        actions.addView(Ui.soft(this, "全部测活", () -> ProbeActivity.launch(this, "allChannels")));
-        Button healthy = Ui.soft(this, "仅看可连接", () -> {});
-        healthy.setOnClickListener(v -> {
-            onlyAvailable = !onlyAvailable;
-            healthy.setSelected(onlyAvailable);
-            filter();
-        });
-        actions.addView(healthy);
-        HorizontalScrollView tools = Ui.hScroll(this, actions);
-        content.addView(tools);
-        content.addView(Ui.gap(this, 6));
-        createList();
-
-        if (restoreLiveIndex >= 0) {
-            liveSourceIndex = Math.min(restoreLiveIndex, Math.max(0, liveSources.size() - 1));
-            restoreLiveIndex = -1;
-        }
-        if (liveSourceIndex >= 0 && liveSourceIndex < liveSources.size()) {
-            markChip(sourceRow, liveSourceIndex);
-            loadLive(liveSources.get(liveSourceIndex));
-        }
-        if (liveSources.isEmpty()) status.setText("源管理 → 添加 → 直播 M3U，支持遥控器频道键换台");
     }
 
     private void markChip(LinearLayout row, int index) {
         for (int n = 0; n < row.getChildCount(); n++)
             if (row.getChildAt(n) instanceof Button) ((Button) row.getChildAt(n)).setSelected(n == index);
-    }
-
-    private void loadLive(JSONObject source) {
-        final int token = ++generation;
-        group = "全部分组";
-        items.clear();
-        shown.clear();
-        items.addAll(store.cached("playlist:" + source.optString("url")));
-        filter();
-        status.setText("正在更新 " + source.optString("name") + "…");
-        tasks.add(workers.submit(() -> {
-            try {
-                List<Catalog.Item> channels = Catalog.m3u(Net.get(source.optString("url")), source.optString("url"));
-                if (channels.isEmpty()) throw new IOException("列表没有 HTTP/HTTPS 节目，请检查 M3U 地址");
-                for (Catalog.Item i : channels) {
-                    i.sourceName = source.optString("name");
-                    i.source = source.optString("url");
-                }
-                store.cache("playlist:" + source.optString("url"), channels);
-                runOnUiThread(() -> {
-                    if (!current(token)) return;
-                    items.clear();
-                    items.addAll(channels);
-                    LinkedHashSet<String> gs = new LinkedHashSet<>();
-                    gs.add("全部分组");
-                    for (Catalog.Item i : items) if (!i.group.isEmpty()) gs.add(i.group);
-                    List<String> groups = new ArrayList<>(gs);
-                    group = "全部分组";
-                    groupRow.removeAllViews();
-                    for (String value : groups) {
-                        final String name = value;
-                        Button b = Ui.chipOutline(this, name, name.equals(group), () -> {
-                            group = name;
-                            markChip(groupRow, groups.indexOf(name));
-                            filter();
-                        });
-                        groupRow.addView(b);
-                    }
-                    if (restoreGroup != null && !restoreGroup.isEmpty()) {
-                        int at = groups.indexOf(restoreGroup);
-                        if (at >= 0) { markChip(groupRow, at); group = restoreGroup; }
-                    }
-                    restoreGroup = "";
-                    filter();
-                    // 后台自动测活移除失效频道，仅保留有效源
-                    final List<Catalog.Item> snapshot = new ArrayList<>(channels);
-                    tasks.add(workers.submit(() -> {
-                        List<Catalog.Item> pruned = Ipv6LiveManager.pruneRegularLive(store, snapshot, ipv6SyncCancelled);
-                        if (pruned.isEmpty()) return;
-                        store.cache("playlist:" + source.optString("url"), pruned);
-                        int removedCount = Math.max(0, Math.min(snapshot.size(), 120) - pruned.size());
-                        runOnUiThread(() -> {
-                            if (!current(token) || !"live".equals(page)) return;
-                            channelHealth = store.object("channel-health");
-                            items.clear();
-                            items.addAll(pruned);
-                            filter();
-                            status.setText("已自动更新 · 有效 " + pruned.size() + " 台" + (removedCount > 0 ? (" · 已移除 " + removedCount + " 条失效源") : ""));
-                        });
-                    }));
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (current(token))
-                        status.setText(items.isEmpty() ? "订阅读取失败：" + error(e) : "更新失败，正在展示上次缓存频道");
-                });
-            }
-        }));
     }
 
     // ================= 我的（BT 极简无边框标题 + 3×3 对称大屏磁贴宫格） =================
@@ -1191,7 +1275,7 @@ public final class MainActivity extends Activity {
         }
 
         // 从左侧「我的」图标按右键时，直接进入首行首列「我的收藏」而不是跳到底部第三行
-        Button myNav = navigation.get("my");
+        View myNav = navigation.get("my");
         if (tv && myNav != null && firstTile[0] != null) {
             myNav.setNextFocusRightId(firstTile[0].getId());
         }
@@ -1418,17 +1502,22 @@ public final class MainActivity extends Activity {
         status.setText("");
 
         String selected;
-        if (next.equals("ipv6")) selected = "ipv6";
-        else if (next.equals("live")) selected = "live";
+        if (next.equals("live") || next.equals("ipv6")) selected = "live";
         else if (next.equals("search")) selected = "search";
         else if (next.equals("catalog:movie")) selected = "movie";
         else if (next.equals("catalog:tv")) selected = Ui.tv(this) ? "tv" : "movie";
         else if (next.equals("home")) selected = "home";
         else selected = "my";
 
-        for (Map.Entry<String, Button> nav : navigation.entrySet()) {
-            Ui.selectNav(nav.getValue(), nav.getKey().equals(selected));
-            nav.getValue().setNextFocusRightId(View.NO_ID);
+        for (Map.Entry<String, View> nav : navigation.entrySet()) {
+            View v = nav.getValue();
+            boolean isSel = nav.getKey().equals(selected);
+            if (v instanceof Button) Ui.selectNav((Button) v, isSel);
+            else {
+                v.setSelected(isSel);
+                syncDisneyItemVisual(nav.getKey(), v, v.isFocused(), isSel);
+            }
+            v.setNextFocusRightId(View.NO_ID);
         }
 
         boolean primary = isPrimary(next);
@@ -1442,8 +1531,7 @@ public final class MainActivity extends Activity {
         if (key.equals("home")) return "首页推荐";
         if (key.startsWith("catalog:tv")) return "热播剧集";
         if (key.startsWith("catalog:")) return "电影片库";
-        if (key.equals("ipv6")) return "IPv6 高清直播";
-        if (key.equals("live")) return "电视直播";
+        if (key.equals("live") || key.equals("ipv6")) return "电视台";
         if (key.equals("search")) return "全源搜索";
         if (key.equals("my")) return "我的放映厅";
         if (key.equals("favorites")) return "我的收藏";
@@ -1470,10 +1558,9 @@ public final class MainActivity extends Activity {
                 JSONObject health = channelHealth.optJSONObject(item.url);
                 boolean failed = health != null && !health.optBoolean("ok", true);
                 long latency = (health != null && health.optBoolean("ok")) ? health.optLong("millis", 0L) : 0L;
-                boolean isV6 = item.ipv6 || Catalog.isIpv6Literal(item.url);
-                String qTag = (item.title.contains("4K") || item.title.contains("8K")) ? "4K" : (isV6 ? "HD" : "");
+                String qTag = (item.title.contains("4K") || item.title.contains("8K")) ? "4K" : "HD";
                 LinearLayout card = Ui.liveChannelCard(
-                        MainActivity.this, item, store.favorite(item), isV6, qTag,
+                        MainActivity.this, item, store.favorite(item), true, qTag,
                         item.allUrls().size(), latency, failed);
                 card.setTag(Integer.valueOf(p));
                 card.setSelected(p == rows.getSelectedItemPosition() && rows.isFocused());
@@ -2298,11 +2385,11 @@ public final class MainActivity extends Activity {
         LinearLayout body = Ui.column(this);
         body.addView(Ui.label(this,
                 "BestBox v" + BuildConfig.VERSION_NAME + "（Build " + BuildConfig.VERSION_CODE + "）\n"
-                        + "Google TV Material Design 3 风格大屏点播与 IPv6 高清直播平台\n\n"
+                        + "Apple TV+ 液态玻璃质感 & Disney+ 侧栏大屏点播与 IPv4 高清电视台平台\n\n"
                         + "当前界面模式：" + modeLabel + "\n"
                         + "（如手机固件魔改的盒子被识别为手机端，可点下方「界面模式」强制切到 TV 模式）\n\n"
                         + "核心特性：\n"
-                        + "• 启动自动更新 GitHub IPv6 高清直播源并剔除失效源\n"
+                        + "• 启动自动更新 GitHub IPv4 高清电视台源并剔除失效源\n"
                         + "• 播放源超时或异常自动无缝切换下一线路 / 下一源\n"
                         + "• 本地存储、无账号、无广告、无遥测\n\n"
                         + "开源许可：\n"
@@ -2355,8 +2442,7 @@ public final class MainActivity extends Activity {
         } else if (page.equals("my")) {
             restoring = true;
             try { mine(); } finally { restoring = false; }
-        } else if (page.equals("ipv6")) filterIpv6();
-        else if (page.equals("live")) filter();
+        } else if (page.equals("live") || page.equals("ipv6")) filterIpv6();
         else if (page.equals("home")) {
             int f = store.array("favorites").length(), h = store.array("history").length();
             if (f != homeFavCount || h != homeHistCount) home();
@@ -2370,12 +2456,8 @@ public final class MainActivity extends Activity {
         if (next.equals("search") || next.equals("vod")) {
             search();
             if (!term.isEmpty() && searchView != null) searchView.searchNamed(term);
-        } else if (next.equals("ipv6")) {
+        } else if (next.equals("live") || next.equals("ipv6")) {
             ipv6Category = saved.getString("ipv6Category", Ipv6LiveManager.CAT_ALL);
-            ipv6Live();
-        } else if (next.equals("live")) {
-            restoreLiveIndex = saved.getInt("liveSource", 0);
-            restoreGroup = saved.getString("group", "");
             live();
         } else if (next.equals("sources")) sources();
         else if (next.equals("my")) mine();
@@ -2415,7 +2497,7 @@ public final class MainActivity extends Activity {
             View cur = getCurrentFocus();
             if (cur != null && isDescendant(cur, content)) {
                 String navKey = page.equals("catalog:movie") ? "movie" : page.equals("catalog:tv") ? "tv" : page;
-                Button navBtn = navigation.get(navKey);
+                View navBtn = navigation.get(navKey);
                 if (navBtn != null && navBtn.requestFocus()) return;
             }
         }
@@ -2439,7 +2521,7 @@ public final class MainActivity extends Activity {
         if (!hasFocus || !Ui.tv(this) || focusInitialized) return;
         focusInitialized = true;
         getWindow().getDecorView().postDelayed(() -> {
-            Button home = navigation.get("home");
+            View home = navigation.get("home");
             if (home != null && getCurrentFocus() == null) home.requestFocus();
         }, 180);
     }

@@ -241,10 +241,11 @@ final class UiDialog {
      * 把内容从背景里分出来，和网页端弹框同一套语言。
      */
     private static GradientDrawable panel() {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(Ui.SURFACE);
-        d.setCornerRadius(44f);
-        d.setStroke(2, Ui.LINE);
+        GradientDrawable d = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xF01C2232, 0xF0121622});
+        d.setCornerRadius(52f);
+        d.setStroke(2, 0x3DFFFFFF);
         return d;
     }
 }

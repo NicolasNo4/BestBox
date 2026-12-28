@@ -188,14 +188,18 @@ public final class PlayerActivity extends Activity {
         root.addView(bufferView, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         bufferView.setVisibility(View.GONE);
 
-        // 顶栏：Google TV 影院顶部渐变浮层
+        // 顶栏：Apple TV+ 悬浮毛玻璃顶部信息栏
         titleBar = buildTitleBar();
-        root.addView(titleBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        if (Ui.tv(this)) topLp.setMargins(Ui.dp(this, 36), Ui.dp(this, 22), Ui.dp(this, 36), 0);
+        root.addView(titleBar, topLp);
         titleBar.setVisibility(View.GONE);
 
-        // 底栏：Google TV Material 3 播放控制浮层
+        // 底栏：Apple TV+ 悬浮毛玻璃控制坞
         panel = buildPanel();
-        root.addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
+        if (Ui.tv(this)) panelLp.setMargins(Ui.dp(this, 36), 0, Ui.dp(this, 36), Ui.dp(this, 24));
+        root.addView(panel, panelLp);
         panel.setVisibility(View.GONE);
     }
 
@@ -203,7 +207,7 @@ public final class PlayerActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setGravity(Gravity.CENTER);
-        box.setBackground(Ui.rounded(this, 0xE0131926, 0x33FFFFFF, 1, 22));
+        box.setBackground(Ui.glassRect(this, 0xD81B2130, 0xCC111520, 0x3CFFFFFF, 1, 24));
         box.setPadding(Ui.dp(this, 28), Ui.dp(this, 20), Ui.dp(this, 28), Ui.dp(this, 18));
 
         View ring = new View(this);
@@ -226,24 +230,28 @@ public final class PlayerActivity extends Activity {
         return box;
     }
 
-    // ================= Google TV 顶栏 =================
+    // ================= Apple TV+ 悬浮毛玻璃顶栏 =================
 
     private LinearLayout buildTitleBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        GradientDrawable grad = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xE0080B10, 0x7A080B10, 0x00080B10});
-        bar.setBackground(grad);
-        int side = Ui.dp(this, Ui.tv(this) ? 36 : 14);
-        bar.setPadding(side, Ui.dp(this, Ui.tv(this) ? 22 : 14), side, Ui.dp(this, Ui.tv(this) ? 30 : 18));
+        if (Ui.tv(this)) {
+            bar.setBackground(Ui.glassRect(this, 0xCC1A2030, 0xB810141F, 0x38FFFFFF, 1, 22));
+            bar.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), Ui.dp(this, 22), Ui.dp(this, 14));
+        } else {
+            GradientDrawable grad = new GradientDrawable(
+                    GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{0xD8080B10, 0x66080B10, 0x00080B10});
+            bar.setBackground(grad);
+            bar.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 18));
+        }
 
         titleBack = circleIcon("back", "退出播放", this::exitPlayback, Ui.tv(this) ? 44 : 40);
         bar.addView(titleBack);
 
         LinearLayout info = Ui.column(this);
-        title = Ui.label(this, "", Ui.tv(this) ? 21 : 17, 0xFFF8FAFC);
+        title = Ui.label(this, "", Ui.tv(this) ? 20 : 17, 0xFFF8FAFC);
         title.setTypeface(null, Typeface.BOLD);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
@@ -253,9 +261,9 @@ public final class PlayerActivity extends Activity {
         metaPillRow.setPadding(0, Ui.dp(this, 5), 0, 0);
 
         livePill = makeMetaChip("● LIVE", 0xFFFFFFFF, Ui.GOOGLE_RED);
-        ipv6Pill = makeMetaChip("IPv6", 0xFF81C995, 0x3334A853);
-        routePill = makeMetaChip("", Ui.ACCENT_LIGHT, 0x334285F4);
-        qualityPill = makeMetaChip("", 0xFFE8EAED, 0x33FFFFFF);
+        ipv6Pill = makeMetaChip("IPv4 HD", 0xFF7CE8A0, 0x3330D158);
+        routePill = makeMetaChip("", 0xFFF5F5F7, 0x2EFFFFFF);
+        qualityPill = makeMetaChip("", 0xFFF5F5F7, 0x380A84FF);
         metaPillRow.addView(livePill);
         metaPillRow.addView(ipv6Pill);
         metaPillRow.addView(routePill);
@@ -291,19 +299,23 @@ public final class PlayerActivity extends Activity {
         return new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
     }
 
-    // ================= Google TV 底部控制浮层 =================
+    // ================= Apple TV+ 悬浮毛玻璃控制坞 =================
 
     private LinearLayout buildPanel() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable grad = new GradientDrawable(
-                GradientDrawable.Orientation.BOTTOM_TOP,
-                new int[]{0xF2080B10, 0xCC080B10, 0x00080B10});
-        box.setBackground(grad);
-        int side = Ui.dp(this, Ui.tv(this) ? 40 : 14);
-        box.setPadding(side, Ui.dp(this, Ui.tv(this) ? 40 : 22), side, Ui.dp(this, Ui.tv(this) ? 22 : 14));
+        if (Ui.tv(this)) {
+            box.setBackground(Ui.glassRect(this, 0xCC1A2030, 0xC00F131E, 0x3CFFFFFF, 1, 26));
+            box.setPadding(Ui.dp(this, 26), Ui.dp(this, 18), Ui.dp(this, 26), Ui.dp(this, 16));
+        } else {
+            GradientDrawable grad = new GradientDrawable(
+                    GradientDrawable.Orientation.BOTTOM_TOP,
+                    new int[]{0xEB080B10, 0xBC080B10, 0x00080B10});
+            box.setBackground(grad);
+            box.setPadding(Ui.dp(this, 14), Ui.dp(this, 22), Ui.dp(this, 14), Ui.dp(this, 14));
+        }
 
-        status = Ui.label(this, "", 13, 0xFFF1F3F4);
+        status = Ui.label(this, "", 13, 0xFFF5F5F7);
         status.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 10));
         status.setVisibility(View.GONE);
         box.addView(status);
@@ -469,7 +481,7 @@ public final class PlayerActivity extends Activity {
         }
     }
 
-    /** Google TV Material 3 胶囊按钮：主操作聚焦呈高对比冰白实心、常规操作呈谷歌蓝实心 + 焦点环。 */
+    /** Apple TV+ 液态玻璃胶囊按钮：常态磨砂玻璃半透 + 1dp 高光边，聚焦统一反转为纯净亮白配深炭黑字。 */
     private Button googlePill(String key, String label, boolean primaryHero, Runnable run) {
         Button b = new Button(this);
         b.setAllCaps(false);
@@ -480,11 +492,11 @@ public final class PlayerActivity extends Activity {
         b.setMinHeight(Ui.dp(this, 44));
         b.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 18), 0);
 
-        int restText = 0xFFF1F3F4;
-        int focusText = primaryHero ? 0xFF0E1117 : 0xFFFFFFFF;
+        int restText = 0xFFF5F5F7;
+        int focusText = 0xFF0A0C12;
         b.setTextColor(new ColorStateList(
                 new int[][]{{android.R.attr.state_focused}, {android.R.attr.state_pressed}, {-android.R.attr.state_focused}},
-                new int[]{focusText, 0xFFFFFFFF, restText}));
+                new int[]{focusText, focusText, restText}));
 
         final NavIcon icon = new NavIcon(key, Ui.dp(this, 18), restText);
         icon.setBounds(0, 0, Ui.dp(this, 18), Ui.dp(this, 18));
@@ -494,15 +506,9 @@ public final class PlayerActivity extends Activity {
         b.setTag(icon);
 
         StateListDrawable bg = new StateListDrawable();
-        if (primaryHero) {
-            bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFF8FAFC, Ui.ACCENT_LIGHT, 2, 999));
-            bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, Ui.ACCENT, 0, 0, 999));
-            bg.addState(new int[]{}, Ui.rounded(this, 0x40FFFFFF, 0x4DFFFFFF, 1, 999));
-        } else {
-            bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, Ui.ACCENT, Ui.FOCUS_RING, 2, 999));
-            bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, Ui.ACCENT_DEEP, 0, 0, 999));
-            bg.addState(new int[]{}, Ui.rounded(this, 0x2EFFFFFF, 0x26FFFFFF, 1, 999));
-        }
+        bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
+        bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, 0xFFD8DEE9, 0, 0, 999));
+        bg.addState(new int[]{}, Ui.glassRect(this, primaryHero ? 0x3CFFFFFF : 0x26FFFFFF, primaryHero ? 0x24FFFFFF : 0x14FFFFFF, 0x40FFFFFF, 1, 999));
         b.setBackground(bg);
         b.setContentDescription(label);
         Ui.focusable(b, this);
@@ -510,7 +516,7 @@ public final class PlayerActivity extends Activity {
         b.setOnFocusChangeListener((v, focused) -> {
             Object tag = v.getTag();
             if (tag instanceof NavIcon) ((NavIcon) tag).setColor(focused ? focusText : restText);
-            if (Ui.tv(this)) Ui.scale(v, focused ? 1.04f : 1f);
+            if (Ui.tv(this)) Ui.scale(v, focused ? 1.055f : 1f);
         });
         if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
@@ -526,22 +532,23 @@ public final class PlayerActivity extends Activity {
         b.setMinWidth(Ui.dp(this, sizeDp));
         b.setMinHeight(Ui.dp(this, sizeDp));
         b.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
-        final NavIcon icon = new NavIcon(key, Ui.dp(this, 20), 0xFFF1F3F4);
+        final NavIcon icon = new NavIcon(key, Ui.dp(this, 20), 0xFFF5F5F7);
         icon.setBounds(0, 0, Ui.dp(this, 20), Ui.dp(this, 20));
         b.setCompoundDrawables(icon, null, null, null);
         b.setGravity(Gravity.CENTER);
         b.setTag(icon);
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, Ui.ACCENT, Ui.FOCUS_RING, 2, 999));
-        bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, Ui.ACCENT_DEEP, 0, 0, 999));
-        bg.addState(new int[]{}, Ui.rounded(this, 0x33FFFFFF, 0x26FFFFFF, 1, 999));
+        bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
+        bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, 0xFFD8DEE9, 0, 0, 999));
+        bg.addState(new int[]{}, Ui.glassRect(this, 0x2AFFFFFF, 0x14FFFFFF, 0x3CFFFFFF, 1, 999));
         b.setBackground(bg);
         b.setContentDescription(label);
         Ui.focusable(b, this);
         b.setOnClickListener(v -> run.run());
         b.setOnFocusChangeListener((v, focused) -> {
             Object tag = v.getTag();
-            if (tag instanceof NavIcon) ((NavIcon) tag).setColor(0xFFFFFFFF);
+            if (tag instanceof NavIcon) ((NavIcon) tag).setColor(focused ? 0xFF0A0C12 : 0xFFF5F5F7);
+            if (Ui.tv(this)) Ui.scale(v, focused ? 1.06f : 1f);
         });
         if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, sizeDp), Ui.dp(this, sizeDp));
@@ -552,9 +559,9 @@ public final class PlayerActivity extends Activity {
 
     private Drawable progressDrawable() {
         ClipDrawable clip = new ClipDrawable(
-                new Ui.BarDrawable(Ui.ACCENT, Ui.ACCENT_LIGHT, Ui.dp(this, 5)),
+                new Ui.BarDrawable(0xFFFFFFFF, 0xFFE2E8F0, Ui.dp(this, 5)),
                 Gravity.START, ClipDrawable.HORIZONTAL);
-        LayerDrawable l = new LayerDrawable(new Drawable[]{new Ui.TrackDrawable(0x3DFFFFFF, Ui.dp(this, 5)), clip});
+        LayerDrawable l = new LayerDrawable(new Drawable[]{new Ui.TrackDrawable(0x36FFFFFF, Ui.dp(this, 5)), clip});
         l.setId(0, android.R.id.background);
         l.setId(1, android.R.id.progress);
         return l;
@@ -564,9 +571,9 @@ public final class PlayerActivity extends Activity {
         GradientDrawable d = new GradientDrawable();
         d.setShape(GradientDrawable.OVAL);
         d.setColor(0xFFFFFFFF);
-        int size = Ui.dp(this, focused ? 18 : 13);
+        int size = Ui.dp(this, focused ? 18 : 12);
         d.setSize(size, size);
-        if (focused) d.setStroke(Ui.dp(this, 3), Ui.ACCENT);
+        if (focused) d.setStroke(Ui.dp(this, 3), 0x80FFFFFF);
         return d;
     }
 
@@ -693,11 +700,10 @@ public final class PlayerActivity extends Activity {
 
         Catalog.Item item = items.get(index);
         String activeUrl = currentRoutes.get(currentRouteIndex);
-        boolean isV6 = item.ipv6 || Catalog.isIpv6Literal(activeUrl);
 
         title.setText(item.title);
         if (livePill != null) livePill.setVisibility(item.live ? View.VISIBLE : View.GONE);
-        if (ipv6Pill != null) ipv6Pill.setVisibility(isV6 ? View.VISIBLE : View.GONE);
+        if (ipv6Pill != null) ipv6Pill.setVisibility(item.live ? View.VISIBLE : View.GONE);
         if (qualityPill != null) qualityPill.setVisibility(View.GONE);
         if (routePill != null) {
             String rText;
@@ -737,7 +743,7 @@ public final class PlayerActivity extends Activity {
         if (prevButton != null) prevButton.setContentDescription(item.live ? "上一台" : "上一集");
         if (nextButton != null) nextButton.setContentDescription(item.live ? "下一台" : "下一集");
 
-        setStatus(isFailover ? "正在连接新线路…" : (isV6 ? "正在连接 IPv6 高清流…" : "正在连接…"));
+        setStatus(isFailover ? "正在连接新线路…" : (item.live ? "正在连接 IPv4 高清流…" : "正在连接…"));
 
         Map<String, String> headers = new LinkedHashMap<>(item.headers);
         String ua = headers.remove("User-Agent");
@@ -1358,7 +1364,7 @@ public final class PlayerActivity extends Activity {
         String[] labels = new String[items.size()];
         for (int n = 0; n < labels.length; n++) {
             Catalog.Item it = items.get(n);
-            labels[n] = (it.ipv6 ? "[IPv6] " : "") + it.title;
+            labels[n] = it.title;
         }
         UiDialog.list(this, live() ? "频道列表" : "选集", labels, index, n -> {
             save();
@@ -1373,9 +1379,8 @@ public final class PlayerActivity extends Activity {
         List<String> labels = new ArrayList<>();
         for (int i = 0; i < currentRoutes.size(); i++) {
             String u = currentRoutes.get(i);
-            String tag = Catalog.isIpv6Literal(u) ? "IPv6 高清" : "双栈/HTTP";
             String host = Net.hostOf(u);
-            labels.add("线路 " + (i + 1) + "  ·  " + tag + (host == null ? "" : (" (" + host + ")")));
+            labels.add("线路 " + (i + 1) + "  ·  IPv4 高清" + (host == null ? "" : (" (" + host + ")")));
         }
         final int routeCount = currentRoutes.size();
         if (!live()) {
