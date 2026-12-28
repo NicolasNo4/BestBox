@@ -1,17 +1,17 @@
 {
-  "versionCode": 51,
-  "versionName": "3.1.0-tv",
-  "tag": "v3.1.0",
-  "apkName": "BestBox-v3.1.0-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.1.0/BestBox-v3.1.0-tv.apk",
-  "sha256": "f3161d7e5d6b2ba15b38a40207f6cce1d8632c0ff3d58abeb031c19ecf3aa5bd",
-  "sizeBytes": 4317726,
+  "versionCode": 52,
+  "versionName": "3.1.1-tv",
+  "tag": "v3.1.1",
+  "apkName": "BestBox-v3.1.1-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.1.1/BestBox-v3.1.1-tv.apk",
+  "sha256": "1c3ba34014488c3df281699cce2a80e49bee81a0da35ab3d6e4c0b9bf7d471a7",
+  "sizeBytes": 4318488,
   "publishedAt": "2026-12-28",
   "notes": [
-    "全新 Apple TV+ 液态毛玻璃质感界面（首页新增玻璃精选 Hero 横幅、毛玻璃卡片与纯白磨砂聚焦胶囊）",
+    "全新 Apple TV+ 液态毛玻璃质感界面（首页常驻玻璃精选 Hero 横幅、毛玻璃卡片与纯白磨砂聚焦胶囊）",
     "全新 Disney+ 可展开毛玻璃侧边栏（左侧发光竖条指示器，聚焦自动展开图标+文字，进内容区自动收起）",
     "全新极简扁平 BEST 字母应用图标与 16:9 电视横幅",
-    "精简合并为单个「电视台」栏目并全面切换为纯 IPv4 高清直播源（严格过滤 IPv6，适配关闭 IPv6 的家庭网络，启动自动测活去无效）",
-    "升级 Apple TV+ 悬浮毛玻璃播放控制坞，保持单次返回即停播退出与超时自动切源"
+    "精简合并为单个「电视台」栏目并全面切换为纯 IPv4 高清直播源（严格过滤 IPv6，启动自动测活去无效、优化台标显示）",
+    "升级 Apple TV+ 悬浮毛玻璃播放控制坞，保持单次返回即停播退出与超时自动切源，优化页面底部裁剪无遮挡"
   ]
 }

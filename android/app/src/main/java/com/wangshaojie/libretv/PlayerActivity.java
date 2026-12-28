@@ -73,7 +73,7 @@ public final class PlayerActivity extends Activity {
     private Button playButton, prevButton, nextButton, listButton, routeButton, speedButton, favButton;
     private Button retryButton, lineButton, titleBack, fullscreenButton;
     private LinearLayout tvProgRow, tvButtonRow, liveBadgeRow;
-    private TextView liveBadgeText;
+    private TextView liveBadgeText, tvTip;
     private final List<Button> tvButtons = new ArrayList<>();
 
     private long durationMs;
@@ -470,9 +470,9 @@ public final class PlayerActivity extends Activity {
         addErrorActions(bar);
         box.addView(bar);
 
-        TextView tip = Ui.label(this, "← → 快进快退（长按加速） ·  确定 暂停/播放  ·  菜单 频道/选集  ·  返回 直接退出播放", 11, 0x8CE8EAED);
-        tip.setPadding(Ui.dp(this, 6), Ui.dp(this, 10), 0, 0);
-        box.addView(tip);
+        tvTip = Ui.label(this, "← → 快进快退（长按加速） ·  确定 暂停/播放  ·  菜单 选集  ·  返回 直接退出播放", 11, 0x8CE8EAED);
+        tvTip.setPadding(Ui.dp(this, 6), Ui.dp(this, 10), 0, 0);
+        box.addView(tvTip);
 
         tvButtons.clear();
         for (int n = 0; n < bar.getChildCount(); n++) {
@@ -737,6 +737,11 @@ public final class PlayerActivity extends Activity {
                     String s = item.sourceName.isEmpty() ? "高清直播" : item.sourceName;
                     liveBadgeText.setText(g + s + "  ·  " + (index + 1) + "/" + items.size());
                 }
+            }
+            if (tvTip != null) {
+                tvTip.setText(item.live
+                        ? "↑ ↓ 切换频道  ·  确定 暂停/播放  ·  菜单 频道列表  ·  返回 直接退出播放"
+                        : "← → 快进快退（长按加速）  ·  确定 暂停/播放  ·  菜单 选集  ·  返回 直接退出播放");
             }
             syncFavButton();
         }

@@ -66,6 +66,8 @@ public final class MainActivity extends Activity {
     private final ArrayDeque<String> backStack = new ArrayDeque<>();
     private final Map<String, Snapshot> snapshots = new HashMap<>();
     private ScrollView mainScroll;
+    private FrameLayout homeHeroSlot;
+    private View homeHeroPrimaryBtn;
     private final Map<LinearLayout, TextView> sectionTitles = new IdentityHashMap<>();
     private boolean restoring;
     private boolean focusInitialized;
@@ -195,8 +197,8 @@ public final class MainActivity extends Activity {
         main.addView(header);
 
         content = Ui.column(this);
-        content.setClipChildren(false);
-        content.setClipToPadding(false);
+        content.setClipChildren(true);
+        content.setClipToPadding(true);
         content.getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
             if (newFocus != null && isDescendant(newFocus, content)
                     && !(newFocus instanceof ScrollView) && !(newFocus instanceof HorizontalScrollView)) {
@@ -212,7 +214,7 @@ public final class MainActivity extends Activity {
         status.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         status.setMaxLines(1);
         status.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        status.setPadding(0, Ui.dp(this, 6), 0, Ui.dp(this, 8));
+        status.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 10));
         main.addView(status);
 
         mainWrap.addView(main, new FrameLayout.LayoutParams(-1, -1));
@@ -489,10 +491,24 @@ public final class MainActivity extends Activity {
         homeFavCount = favorites.size();
         boolean firstSection = true;
 
-        // ---- Apple TV+ 标志性顶部液态毛玻璃精选 Hero 卡片 ----
-        Catalog.Item heroItem = pickHomeHero(history, favorites);
-        if (heroItem != null && Ui.tv(this)) {
-            body.addView(buildAppleHomeHero(heroItem, !history.isEmpty() && history.get(0) == heroItem));
+        // ---- Apple TV+ 标志性顶部液态毛玻璃精选 Hero 卡片（冷启动也会在片单返回后自动填满） ----
+        homeHeroSlot = null;
+        homeHeroPrimaryBtn = null;
+        if (Ui.tv(this)) {
+            homeHeroSlot = new FrameLayout(this);
+            homeHeroSlot.setClipChildren(false);
+            homeHeroSlot.setClipToPadding(false);
+            body.addView(homeHeroSlot, new LinearLayout.LayoutParams(-1, -2));
+            Catalog.Item heroItem = pickHomeHero(history, favorites);
+            if (heroItem != null) {
+                renderAppleHomeHero(heroItem, !history.isEmpty() && history.get(0) == heroItem);
+            } else {
+                Catalog.Item fallbackHero = new Catalog.Item();
+                fallbackHero.title = "BestBox 家庭影院";
+                fallbackHero.category = "IPv4 高清电视台 · 多源点播";
+                fallbackHero.remarks = "正在精选今日高分院线大片 · 可直接点击进入 IPv4 高清电视台";
+                renderAppleHomeHero(fallbackHero, false);
+            }
             body.addView(Ui.gap(this, 14));
             firstSection = false;
         }
@@ -525,15 +541,22 @@ public final class MainActivity extends Activity {
         return null;
     }
 
+    private void renderAppleHomeHero(Catalog.Item hero, boolean isResume) {
+        if (homeHeroSlot == null || hero == null) return;
+        homeHeroSlot.removeAllViews();
+        LinearLayout heroCard = buildAppleHomeHero(hero, isResume);
+        homeHeroSlot.addView(heroCard);
+    }
+
     /** Apple TV+ 液态玻璃精选横幅卡片：半透磨砂容器 + 1dp 玻璃高光描边 + 纯白主操作胶囊。 */
     private LinearLayout buildAppleHomeHero(Catalog.Item hero, boolean isResume) {
         LinearLayout card = Ui.row(this);
         card.setClipChildren(false);
         card.setClipToPadding(false);
-        card.setBackground(Ui.glassRect(this, 0x2CFFFFFF, 0x12FFFFFF, 0x3CFFFFFF, 1, 22));
-        card.setPadding(Ui.dp(this, 26), Ui.dp(this, 20), Ui.dp(this, 22), Ui.dp(this, 20));
-        LinearLayout.LayoutParams wrapLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 198));
-        wrapLp.setMargins(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 82), 0);
+        card.setBackground(Ui.glassRect(this, 0x2EFFFFFF, 0x14FFFFFF, 0x42FFFFFF, 1, 22));
+        card.setPadding(Ui.dp(this, 26), Ui.dp(this, 18), Ui.dp(this, 22), Ui.dp(this, 18));
+        FrameLayout.LayoutParams wrapLp = new FrameLayout.LayoutParams(-1, Ui.dp(this, 196));
+        wrapLp.setMargins(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 86), 0);
         card.setLayoutParams(wrapLp);
 
         LinearLayout left = Ui.column(this);
@@ -543,7 +566,7 @@ public final class MainActivity extends Activity {
         LinearLayout tagRow = Ui.row(this);
         TextView eyebrow = Ui.label(this, isResume ? "● 继续观看" : "✦ 今日影院精选", 11, 0xFFF5F5F7);
         eyebrow.setTypeface(null, android.graphics.Typeface.BOLD);
-        eyebrow.setBackground(Ui.glassRect(this, 0x380A84FF, 0x200A84FF, 0x6664B5FF, 1, 999));
+        eyebrow.setBackground(Ui.glassRect(this, 0x400A84FF, 0x220A84FF, 0x6664B5FF, 1, 999));
         eyebrow.setPadding(Ui.dp(this, 12), Ui.dp(this, 3), Ui.dp(this, 12), Ui.dp(this, 3));
         tagRow.addView(eyebrow);
         if (hero.rating != null && !hero.rating.isEmpty() && !"0".equals(hero.rating)) {
@@ -582,7 +605,11 @@ public final class MainActivity extends Activity {
 
         LinearLayout btns = Ui.row(this);
         btns.setClipChildren(false);
-        btns.addView(Ui.actionPrimary(this, "play", isResume ? "继续观看" : "立即观看", () -> open(hero)));
+        final boolean isPlaceholder = "BestBox 家庭影院".equals(hero.title);
+        Button primaryBtn = Ui.actionPrimary(this, "play", isPlaceholder ? "浏览电影" : (isResume ? "继续观看" : "立即观看"),
+                () -> { if (isPlaceholder) browsePrimary("movie"); else open(hero); });
+        homeHeroPrimaryBtn = primaryBtn;
+        btns.addView(primaryBtn);
         Button tvShortcut = Ui.outlineIcon(this, "live", "进入电视台", this::live);
         LinearLayout.LayoutParams slp = (LinearLayout.LayoutParams) tvShortcut.getLayoutParams();
         slp.leftMargin = Ui.dp(this, 10);
@@ -744,6 +771,11 @@ public final class MainActivity extends Activity {
                     boolean userInside = focused != null && isDescendant(focused, box);
                     if (!userInside || cached.isEmpty()) {
                         posterRow(box, name, cards.subList(0, Math.min(12, cards.size())));
+                    }
+                    // 冷启动首次拉回「高分佳片推荐」时，自动升级顶部 Apple TV+ 精选 Hero 卡片
+                    if ("高分佳片推荐".equals(name) && !cards.isEmpty() && homeHeroSlot != null
+                            && (focused == null || !isDescendant(focused, homeHeroSlot))) {
+                        renderAppleHomeHero(cards.get(0), false);
                     }
                     TextView titleView = sectionTitles.get(box);
                     if (titleView != null && !cards.isEmpty() && !cards.get(0).source.isEmpty()) {
@@ -1546,6 +1578,8 @@ public final class MainActivity extends Activity {
         rows.setDividerHeight(Ui.dp(this, 8));
         rows.setChoiceMode(ListView.CHOICE_MODE_SINGLE);
         rows.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        rows.setClipToPadding(false);
+        rows.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 12));
         rows.setFocusable(true);
         rows.setFocusableInTouchMode(false);
         list = rows;
@@ -1590,8 +1624,8 @@ public final class MainActivity extends Activity {
         grid.setHorizontalSpacing(Ui.dp(this, 12));
         grid.setVerticalSpacing(Ui.dp(this, 14));
         grid.setClipToPadding(false);
-        grid.setClipChildren(false);
-        grid.setPadding(Ui.dp(this, 8), Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 18));
+        grid.setClipChildren(true);
+        grid.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 22));
         int cardWidth = Math.max(96, (width - (columns - 1) * 12 - 16) / columns);
         grid.setAdapter(new BaseAdapter() {
             public int getCount() { return shown.size(); }
@@ -1771,6 +1805,9 @@ public final class MainActivity extends Activity {
         if (lastContentFocus != null && isDescendant(lastContentFocus, content)
                 && lastContentFocus.isShown() && lastContentFocus.isFocusable()) {
             if (focusContentTarget(lastContentFocus)) return true;
+        }
+        if ("home".equals(page) && homeHeroPrimaryBtn != null && homeHeroPrimaryBtn.isShown()) {
+            if (focusContentTarget(homeHeroPrimaryBtn)) return true;
         }
         if (list != null && list.isShown() && !shown.isEmpty()) {
             if (focusContentTarget(list)) return true;

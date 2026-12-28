@@ -507,17 +507,17 @@ final class Ui {
         return r;
     }
 
-    /** 文字按钮：无底色，聚焦变翠绿圆角胶囊（无白框） */
+    /** 文字按钮：Apple TV+ 玻璃文字胶囊，聚焦纯净磨砂白 */
     static Button link(Context c,String value,Runnable action){
         Button b=button(c,value,action);
         b.setTextSize(13);b.setPadding(dp(c,12),0,dp(c,12),0);b.setMinHeight(dp(c,34));
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,ACCENT,0,0,999));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,999));
         s.addState(new int[]{},shape(0x00000000,0,0));
         b.setBackground(s);
         b.setTextColor(new ColorStateList(
                 new int[][]{{android.R.attr.state_focused},{-android.R.attr.state_focused}},
-                new int[]{ON_ACCENT,ACCENT_LIGHT}));
+                new int[]{ON_WHITE,0xCCF5F5F7}));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,dp(c,34));
         lp.setMargins(dp(c,3),dp(c,3),dp(c,3),dp(c,3));
         b.setLayoutParams(lp);
@@ -562,14 +562,14 @@ final class Ui {
         return s;
     }
 
-    /** 极简小漏斗筛选图标按钮（圆形无白框，激活态柔和翠绿底，聚焦态实心翠绿） */
+    /** 极简小漏斗筛选图标按钮（Apple TV+ 玻璃圆胶囊，聚焦纯白） */
     static Button filterIcon(Context c,boolean active,Runnable action){
         Button b=new Button(c);
         b.setSelected(active);
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,ACCENT,0,0,999));
-        s.addState(new int[]{android.R.attr.state_selected},rounded(c,ACCENT_SOFT,0,0,999));
-        s.addState(new int[]{},rounded(c,CHIP,0,0,999));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,999));
+        s.addState(new int[]{android.R.attr.state_selected},glassRect(c,0x440A84FF,0x280A84FF,0x8864B5FF,1,999));
+        s.addState(new int[]{},glassRect(c,0x22FFFFFF,0x10FFFFFF,GLASS_RIM,1,999));
         b.setBackground(s);
         b.setMinWidth(dp(c,38));b.setMinHeight(dp(c,38));b.setPadding(dp(c,10),0,dp(c,10),0);
         final NavIcon icon=new NavIcon("filter",dp(c,18),active?ACCENT_LIGHT:TEXT);
@@ -577,14 +577,14 @@ final class Ui {
         b.setCompoundDrawables(icon,null,null,null);
         b.setGravity(Gravity.CENTER);b.setContentDescription("筛选");
         focusable(b,c);b.setOnClickListener(v->action.run());plain(b);
-        b.setOnFocusChangeListener((v,focused)->icon.setColor(focused?ON_ACCENT:(b.isSelected()?ACCENT_LIGHT:TEXT)));
+        b.setOnFocusChangeListener((v,focused)->icon.setColor(focused?ON_WHITE:(b.isSelected()?ACCENT_LIGHT:TEXT)));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(c,38),dp(c,38));
         lp.setMargins(dp(c,6),dp(c,3),dp(c,3),dp(c,3));
         b.setLayoutParams(lp);
         return b;
     }
 
-    /** BT 风格大屏 TV 宫格磁贴卡片（用于「我的」个人中心） */
+    /** Apple TV+ 液态玻璃宫格磁贴卡片（用于「我的」个人中心） */
     static LinearLayout tvTile(Context c,String iconKey,String title,String subtitle,String badge,String contentDesc,Runnable action){
         LinearLayout card=column(c);
         card.setBackground(focus());
@@ -595,8 +595,8 @@ final class Ui {
 
         LinearLayout top=row(c);
         FrameLayout iconBox=new FrameLayout(c);
-        iconBox.setBackground(rounded(c,CHIP,0,0,10));
-        final NavIcon icon=new NavIcon(iconKey,dp(c,20),ACCENT_LIGHT);
+        iconBox.setBackground(glassRect(c,0x28FFFFFF,0x14FFFFFF,GLASS_RIM,1,12));
+        final NavIcon icon=new NavIcon(iconKey,dp(c,20),TEXT);
         ImageView iv=new ImageView(c);
         iv.setImageDrawable(icon);
         iv.setScaleType(ImageView.ScaleType.CENTER);
@@ -604,9 +604,9 @@ final class Ui {
         top.addView(iconBox,new LinearLayout.LayoutParams(dp(c,38),dp(c,38)));
         top.addView(new View(c),new LinearLayout.LayoutParams(0,1,1));
         if(badge!=null&&!badge.isEmpty()){
-            TextView bView=label(c,badge,12,ACCENT_LIGHT);
+            TextView bView=label(c,badge,12,0xFFF5F5F7);
             bView.setTypeface(null,Typeface.BOLD);
-            bView.setBackground(rounded(c,ACCENT_SOFT,0,0,999));
+            bView.setBackground(glassRect(c,0x33FFFFFF,0x1AFFFFFF,0x44FFFFFF,1,999));
             bView.setPadding(dp(c,10),dp(c,3),dp(c,10),dp(c,3));
             top.addView(bView);
         }
@@ -623,10 +623,10 @@ final class Ui {
         card.addView(sub);
 
         card.setOnFocusChangeListener((v,focused)->{
-            iconBox.setBackground(rounded(c,focused?ACCENT:CHIP,0,0,10));
-            icon.setColor(focused?ON_ACCENT:ACCENT_LIGHT);
-            sub.setTextColor(focused?ACCENT_LIGHT:MUTED);
-            if(tv(c))scale(v,focused?1.012f:1f);
+            iconBox.setBackground(focused?rounded(c,0xFFFFFFFF,0,0,12):glassRect(c,0x28FFFFFF,0x14FFFFFF,GLASS_RIM,1,12));
+            icon.setColor(focused?ON_WHITE:TEXT);
+            sub.setTextColor(focused?TEXT:MUTED);
+            if(tv(c))scale(v,focused?1.025f:1f);
         });
         return card;
     }
@@ -702,12 +702,12 @@ final class Ui {
         return card;
     }
 
-    /** 图标按钮（无白框，纯色柔和圆角切换） */
+    /** 图标按钮（Apple TV+ 玻璃圆角方块，聚焦纯净亮白） */
     static Button icon(Context c,String key,String label,Runnable action){
         Button b=new Button(c);
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,ACCENT,0,0,10));
-        s.addState(new int[]{},rounded(c,CHIP,0,0,10));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,12));
+        s.addState(new int[]{},glassRect(c,0x24FFFFFF,0x12FFFFFF,GLASS_RIM,1,12));
         b.setBackground(s);
         b.setMinWidth(dp(c,42));b.setMinHeight(dp(c,42));b.setPadding(dp(c,10),0,dp(c,10),0);
         final NavIcon icon=new NavIcon(key,dp(c,20),TEXT);
@@ -715,7 +715,7 @@ final class Ui {
         b.setCompoundDrawables(icon,null,null,null);
         b.setGravity(Gravity.CENTER);b.setContentDescription(label);
         focusable(b,c);b.setOnClickListener(v->action.run());plain(b);
-        b.setOnFocusChangeListener((v,focused)->icon.setColor(focused?ON_ACCENT:TEXT));
+        b.setOnFocusChangeListener((v,focused)->icon.setColor(focused?ON_WHITE:TEXT));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(c,42),dp(c,42));
         lp.setMargins(dp(c,3),dp(c,3),dp(c,6),dp(c,3));
         b.setLayoutParams(lp);
@@ -892,7 +892,7 @@ final class Ui {
         kind.setText(kindLabel);
     }
 
-    /** 提取优雅首字或短台标：CCTV3/CGTN/HBO 等短英文台标整段显示，中文取首个汉字。 */
+    /** 提取优雅首字或短台标：CCTV-02→CCTV2、CCTV-5+→CCTV5+、CGTN/HBO 完整展示，中文取首个汉字。 */
     static String monogramOf(String title){
         if(title==null||title.trim().isEmpty())return "B";
         String s=title.trim();
@@ -901,17 +901,21 @@ final class Ui {
         while(start<s.length()&&!Character.isLetterOrDigit(s.charAt(start)))start++;
         if(start>=s.length())return s.substring(0,1);
         String rest=s.substring(start);
-        // 英文/数字台标（如 CCTV3, CGTN, CCTV-1, HBO）
+        // 规范化 CCTV-02 / CCTV-04 / CCTV-5+ / CCTV-13 为紧凑台标 CCTV2 / CCTV4 / CCTV5+ / CCTV13
+        java.util.regex.Matcher m=java.util.regex.Pattern.compile("^(?i)CCTV[-\\s]*0*([0-9]{1,2}\\+?|4K|8K)").matcher(rest);
+        if(m.find())return "CCTV"+m.group(1).toUpperCase(java.util.Locale.ROOT);
+        // 其他英文/数字台标（如 CGTN, HBO, TVB, NHK）
         StringBuilder ascii=new StringBuilder();
         for(int i=0;i<rest.length()&&ascii.length()<6;i++){
             char ch=rest.charAt(i);
-            if((ch>='A'&&ch<='Z')||(ch>='a'&&ch<='z')||(ch>='0'&&ch<='9')||ch=='+'||ch=='-'){
+            if((ch>='A'&&ch<='Z')||(ch>='a'&&ch<='z')||(ch>='0'&&ch<='9')||ch=='+'){
                 ascii.append(ch);
+            }else if(ch=='-'&&ascii.length()>0&&ascii.length()<5){
+                continue;
             }else break;
         }
         if(ascii.length()>=2){
-            String token=ascii.toString().replaceAll("^-+|-+$","");
-            if(token.length()>=2)return token.toUpperCase(java.util.Locale.ROOT);
+            return ascii.toString().toUpperCase(java.util.Locale.ROOT);
         }
         return rest.substring(0,1);
     }
