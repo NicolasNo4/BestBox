@@ -1,0 +1,16 @@
+{
+  "versionCode": 50,
+  "versionName": "3.0.0-tv",
+  "tag": "v3.0.0",
+  "apkName": "BestBox-v3.0.0-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.0.0/BestBox-v3.0.0-tv.apk",
+  "sha256": "504c82c8f5acdcbe1aff024010b8eaaf2bc390427818fc30ee0126b2f580abe7",
+  "sizeBytes": 4496703,
+  "publishedAt": "2026-12-27",
+  "notes": [
+    "全新 Google TV / Material Design 3 视觉与四色棱镜 BestBox 图标及 16:9 电视横幅",
+    "彻底修复返回键播放器留在后台及需多次按返回才能退出的问题",
+    "新增连接/缓冲超时看门狗与多线路、跨片源自动跳转机制",
+    "新增独立「IPv6 高清直播」栏目（CCTV、各地卫视、地方频道、港澳台、国际高清），每次启动自动从 GitHub 同步测活并剔除失效源"
+  ]
+}
