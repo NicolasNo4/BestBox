@@ -1409,7 +1409,7 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // ================= Infuse 个人媒体库（Emby / Jellyfin + 网盘 AList / WebDAV + 自动刮削） =================
+    // ================= Infuse 个人媒体库（全屏横幅 + 统一媒体源下拉菜单 + 自动刮削） =================
 
     private void library() {
         reset("library");
@@ -1417,111 +1417,160 @@ public final class MainActivity extends Activity {
         if (libraryItems.isEmpty()) libraryItems = store.cached(MediaLibraryManager.CACHE_KEY);
         List<MediaLibraryManager.Mount> mounts = MediaLibraryManager.loadMounts(store);
 
-        // 顶部 Infuse 玻璃工具条
-        LinearLayout top = Ui.row(this);
-        top.setBackground(Ui.glassRect(this, 0x24FFFFFF, 0x10FFFFFF, Ui.GLASS_RIM, 1, 18));
-        top.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
-        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(-1, -2);
-        topLp.setMargins(0, 0, tv ? Ui.dp(this, 82) : 0, Ui.dp(this, 10));
-
-        TextView badge = Ui.label(this, "4K · Dolby Vision", 11, 0xFFFFFFFF);
-        badge.setTypeface(null, android.graphics.Typeface.BOLD);
-        badge.setBackground(Ui.rounded(this, 0xCC7B2CBF, 0, 0, 999));
-        badge.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
-        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
-        bLp.setMargins(0, 0, Ui.dp(this, 12), 0);
-        top.addView(badge, bLp);
-
-        String defMsg = mounts.isEmpty()
-                ? "挂载 Emby / 网盘 / WebDAV，自动刮削海报墙并直连 4K 杜比视界"
-                : (libraryStatusText.isEmpty()
-                        ? ("已挂载 " + mounts.size() + " 个媒体库 · 共 " + libraryItems.size() + " 部影片")
-                        : libraryStatusText);
-        libraryBannerView = Ui.label(this, defMsg, 13, Ui.TEXT);
-        libraryBannerView.setSingleLine(true);
-        libraryBannerView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        top.addView(libraryBannerView, new LinearLayout.LayoutParams(0, -2, 1));
-
-        top.addView(Ui.softIcon(this, "plus", "Emby", () -> editMountDialog(null, MediaLibraryManager.TYPE_EMBY)));
-        top.addView(Ui.softIcon(this, "cloud", "网盘/DAV", () -> editMountDialog(null, MediaLibraryManager.TYPE_ALIST)));
-        top.addView(Ui.softIcon(this, "settings", "刮削设置", this::openScraperSettings));
-        if (!mounts.isEmpty()) {
-            top.addView(Ui.softIcon(this, "retry", "刷新刮削", () -> syncMediaLibrary(activeMountFilter)));
-        }
-        content.addView(top, topLp);
-
-        // 已挂载源切换胶囊（点击筛选，长按编辑/删除）
-        if (!mounts.isEmpty()) {
-            LinearLayout mountRow = Ui.row(this);
-            mountRow.addView(Ui.chipOutline(this, "全部媒体库 (" + libraryItems.size() + ")", activeMountFilter.isEmpty(), () -> {
-                activeMountFilter = "";
-                library();
-            }));
-            for (MediaLibraryManager.Mount m : mounts) {
-                Button chip = Ui.chipOutline(this, m.name + " · " + m.typeBadge(), m.id.equals(activeMountFilter), () -> {
-                    if (m.id.equals(activeMountFilter)) mountOptionsDialog(m);
-                    else { activeMountFilter = m.id; library(); }
-                });
-                chip.setOnLongClickListener(v -> { mountOptionsDialog(m); return true; });
-                mountRow.addView(chip);
-            }
-            HorizontalScrollView mScroll = Ui.hScroll(this, mountRow);
-            content.addView(mScroll);
-            content.addView(Ui.gap(this, 8));
-        }
-
-        // 筛选当前展示的个人媒体库影片
+        // 筛选当前选中挂载源下的影片
         shown.clear();
+        String activeName = "全部媒体库";
+        for (MediaLibraryManager.Mount m : mounts) {
+            if (m.id.equals(activeMountFilter)) { activeName = m.name; break; }
+        }
         for (Catalog.Item it : libraryItems) {
             if (activeMountFilter.isEmpty() || it.source.endsWith(":" + activeMountFilter)) {
                 shown.add(it);
             }
         }
 
-        if (mounts.isEmpty() || shown.isEmpty()) {
-            // Infuse 风格空状态玻璃引导面板
-            LinearLayout guide = Ui.column(this);
-            guide.setBackground(Ui.glassRect(this, 0x26FFFFFF, 0x10FFFFFF, Ui.GLASS_RIM, 1, 22));
-            guide.setPadding(Ui.dp(this, 32), Ui.dp(this, 28), Ui.dp(this, 32), Ui.dp(this, 28));
-            guide.setGravity(Gravity.CENTER_VERTICAL);
-            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
-            glp.setMargins(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), 0);
+        // 极简顶栏：单个「媒体库下拉选择器」整合全部挂载源与添加管理，右侧仅留「刷新」与「设置」
+        LinearLayout top = Ui.row(this);
+        top.setPadding(Ui.dp(this, 4), 0, tv ? Ui.dp(this, 82) : 0, Ui.dp(this, 10));
+        String dropLabel = mounts.isEmpty()
+                ? "添加媒体库 ▾"
+                : (activeName + " (" + shown.size() + ") ▾");
+        top.addView(Ui.primaryIcon(this, "cloud", dropLabel, () -> openLibraryDropdown(mounts)));
 
-            TextView h = Ui.label(this, mounts.isEmpty() ? "欢迎使用 Infuse 风格个人媒体库" : "媒体库尚未扫描到影片", 22, Ui.TEXT);
+        String subText = libraryStatusText.isEmpty()
+                ? (mounts.isEmpty() ? "支持 Emby / Jellyfin · 网盘 AList · WebDAV · 4K 杜比视界直连"
+                        : ("4K · Dolby Vision 原画直连 · 已挂载 " + mounts.size() + " 个库"))
+                : libraryStatusText;
+        libraryBannerView = Ui.label(this, subText, 13, Ui.MUTED);
+        libraryBannerView.setSingleLine(true);
+        libraryBannerView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -2, 1);
+        blp.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 10), 0);
+        top.addView(libraryBannerView, blp);
+
+        if (!mounts.isEmpty()) {
+            top.addView(Ui.softIcon(this, "retry", "刷新刮削", () -> syncMediaLibrary(activeMountFilter)));
+        }
+        top.addView(Ui.softIcon(this, "settings", "刮削设置", this::openScraperSettings));
+        content.addView(top);
+
+        if (mounts.isEmpty() || shown.isEmpty()) {
+            // 极简全幅 Infuse 欢迎横幅（不堆砌重复按钮）
+            FrameLayout heroWrap = new FrameLayout(this);
+            Ui.clipRound(heroWrap, 22);
+            heroWrap.setBackground(new android.graphics.drawable.GradientDrawable(
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
+                    new int[]{0xFF1F2740, 0xFF121626, 0xFF0A0D16}));
+            LinearLayout guide = Ui.column(this);
+            guide.setPadding(Ui.dp(this, 36), Ui.dp(this, 34), Ui.dp(this, 36), Ui.dp(this, 34));
+            guide.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView badge = Ui.label(this, "4K  ·  Dolby Vision  ·  HDR10  ·  Atmos", 11, 0xFFFFFFFF);
+            badge.setTypeface(null, android.graphics.Typeface.BOLD);
+            badge.setBackground(Ui.rounded(this, 0xCC7B2CBF, 0, 0, 999));
+            badge.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+            guide.addView(badge, new LinearLayout.LayoutParams(-2, -2));
+            guide.addView(Ui.gap(this, 14));
+
+            TextView h = Ui.label(this, mounts.isEmpty() ? "个人 4K 杜比影院媒体库" : "媒体库尚未扫描到影片", 30, 0xFFFFFFFF);
             h.setTypeface(null, android.graphics.Typeface.BOLD);
             guide.addView(h);
-            guide.addView(Ui.gap(this, 8));
+            guide.addView(Ui.gap(this, 10));
 
             TextView desc = Ui.label(this,
-                    "支持直连挂载 Emby / Jellyfin 服务器、AList / OpenList 网盘（115 / 夸克 / 阿里云盘 / 百度网盘）及标准 WebDAV / NAS。\n"
-                            + "自动识别片名、季集与 4K / Dolby Vision / HDR10 / Atmos 参数并刮削中文海报墙，硬件直通流畅解码 4K 杜比视界。",
-                    14, Ui.MUTED);
+                    "直连挂载你的 Emby / Jellyfin、AList 网盘（115 / 夸克 / 阿里云盘 / 百度网盘）或 WebDAV / NAS。\n"
+                            + "自动刮削全屏海报墙与分集剧照，硬件直通流畅播放 4K 杜比视界原画。",
+                    14, 0xCCF5F5F7);
             desc.setLineSpacing(Ui.dp(this, 5), 1);
             guide.addView(desc);
-            guide.addView(Ui.gap(this, 22));
+            guide.addView(Ui.gap(this, 24));
 
             LinearLayout btnRow = Ui.row(this);
-            btnRow.addView(Ui.actionPrimary(this, "plus", "挂载 Emby / Jellyfin", () -> editMountDialog(null, MediaLibraryManager.TYPE_EMBY)));
-            Button bCloud = Ui.outlineIcon(this, "cloud", "挂载网盘 (AList / WebDAV)", () -> editMountDialog(null, MediaLibraryManager.TYPE_ALIST));
-            ((LinearLayout.LayoutParams) bCloud.getLayoutParams()).leftMargin = Ui.dp(this, 10);
-            btnRow.addView(bCloud);
-            Button bTmdb = Ui.outlineIcon(this, "settings", "配置 TMDB 刮削秘钥", this::openScraperSettings);
-            ((LinearLayout.LayoutParams) bTmdb.getLayoutParams()).leftMargin = Ui.dp(this, 10);
+            btnRow.addView(Ui.actionPrimary(this, "plus", mounts.isEmpty() ? "挂载 Emby / 网盘 / WebDAV" : "立即扫描刮削",
+                    () -> { if (mounts.isEmpty()) editMountDialog(null, MediaLibraryManager.TYPE_EMBY); else syncMediaLibrary(activeMountFilter); }));
+            Button bTmdb = Ui.outlineIcon(this, "settings", "TMDB 刮削设置", this::openScraperSettings);
+            ((LinearLayout.LayoutParams) bTmdb.getLayoutParams()).leftMargin = Ui.dp(this, 12);
             btnRow.addView(bTmdb);
-            if (!mounts.isEmpty()) {
-                Button bSync = Ui.outlineIcon(this, "retry", "立即扫描刮削", () -> syncMediaLibrary(activeMountFilter));
-                ((LinearLayout.LayoutParams) bSync.getLayoutParams()).leftMargin = Ui.dp(this, 10);
-                btnRow.addView(bSync);
-            }
             guide.addView(btnRow);
-            content.addView(guide, glp);
-            status.setText("个人媒体库支持 4K / Dolby Vision 原画直连 · 再次点击已选中的挂载标签可编辑或移除");
+
+            heroWrap.addView(guide, new FrameLayout.LayoutParams(-1, -2));
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
+            glp.setMargins(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), 0);
+            content.addView(heroWrap, glp);
+            status.setText("点击左上角「添加媒体库 ▾」可随时挂载或切换多个 Emby / 网盘 / WebDAV 源");
             return;
         }
 
+        // 有影片时：顶部全幅海报精选横幅 + 下方 5 列 Infuse 海报墙
+        Catalog.Item featured = shown.get(0);
+        FrameLayout featWrap = new FrameLayout(this);
+        Ui.clipRound(featWrap, 18);
+        ImageView featBg = new ImageView(this);
+        featBg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        String bgUrl = !featured.backdrop.isEmpty() ? featured.backdrop : featured.poster;
+        if (!bgUrl.isEmpty()) Images.loadHd(this, bgUrl, featBg, 1920, 1080);
+        featWrap.addView(featBg, new FrameLayout.LayoutParams(-1, -1));
+
+        View scrim = new View(this);
+        scrim.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xE6090B10, 0x99090B10, 0x44090B10}));
+        featWrap.addView(scrim, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout overlay = Ui.row(this);
+        overlay.setGravity(Gravity.CENTER_VERTICAL);
+        overlay.setPadding(Ui.dp(this, 26), Ui.dp(this, 16), Ui.dp(this, 26), Ui.dp(this, 16));
+        LinearLayout oLeft = Ui.column(this);
+        TextView ft = Ui.label(this, featured.title, 24, 0xFFFFFFFF);
+        ft.setTypeface(null, android.graphics.Typeface.BOLD);
+        ft.setSingleLine(true);
+        ft.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        oLeft.addView(ft);
+        TextView fs = Ui.label(this, (featured.year.isEmpty() ? "" : featured.year + " · ") + featured.remarks, 13, 0xD9F5F5F7);
+        fs.setSingleLine(true);
+        fs.setPadding(0, Ui.dp(this, 4), 0, 0);
+        oLeft.addView(fs);
+        overlay.addView(oLeft, new LinearLayout.LayoutParams(0, -2, 1));
+        overlay.addView(Ui.actionPrimary(this, "play", "进入详情播放", () -> open(featured)));
+        featWrap.addView(overlay, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 132));
+        flp.setMargins(Ui.dp(this, 6), 0, Ui.dp(this, 6), Ui.dp(this, 8));
+        content.addView(featWrap, flp);
+
         createGrid();
         refresh();
-        status.setText("Infuse 媒体库 · 共 " + shown.size() + " 部影片 · 原画直连支持 4K / 杜比视界");
+        status.setText(activeName + " · 共 " + shown.size() + " 部影片 · 点击左上角下拉菜单切换或管理挂载");
+    }
+
+    /** 媒体库统一整合下拉菜单：一个入口切换全部 Emby / 网盘 / WebDAV 源，或新增/编辑/移除挂载。 */
+    private void openLibraryDropdown(List<MediaLibraryManager.Mount> mounts) {
+        List<String> labels = new ArrayList<>();
+        labels.add("全部媒体库（共 " + libraryItems.size() + " 部）");
+        int checked = activeMountFilter.isEmpty() ? 0 : -1;
+        for (int i = 0; i < mounts.size(); i++) {
+            MediaLibraryManager.Mount m = mounts.get(i);
+            if (m.id.equals(activeMountFilter)) checked = i + 1;
+            labels.add(m.name + "  ·  " + m.typeBadge());
+        }
+        final int addEmbyIdx = labels.size();
+        labels.add("＋ 挂载 Emby / Jellyfin 服务器");
+        final int addCloudIdx = labels.size();
+        labels.add("＋ 挂载网盘 (AList / WebDAV / NAS)");
+        final int manageIdx = labels.size();
+        if (!mounts.isEmpty()) labels.add("⚙ 管理 / 编辑 / 移除已挂载源");
+
+        UiDialog.list(this, "切换或管理媒体库", labels.toArray(new String[0]), checked, idx -> {
+            if (idx == 0) { activeMountFilter = ""; library(); }
+            else if (idx <= mounts.size()) { activeMountFilter = mounts.get(idx - 1).id; library(); }
+            else if (idx == addEmbyIdx) editMountDialog(null, MediaLibraryManager.TYPE_EMBY);
+            else if (idx == addCloudIdx) editMountDialog(null, MediaLibraryManager.TYPE_ALIST);
+            else if (idx == manageIdx) {
+                String[] mNames = new String[mounts.size()];
+                for (int i = 0; i < mounts.size(); i++) mNames[i] = mounts.get(i).name + " · " + mounts.get(i).typeBadge();
+                UiDialog.list(this, "选择要管理的媒体库", mNames, -1, k -> mountOptionsDialog(mounts.get(k)));
+            }
+        });
     }
 
     private void mountOptionsDialog(MediaLibraryManager.Mount m) {

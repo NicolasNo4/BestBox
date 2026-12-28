@@ -1,17 +1,16 @@
 {
-  "versionCode": 53,
-  "versionName": "3.2.0-tv",
-  "tag": "v3.2.0",
-  "apkName": "BestBox-v3.2.0-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.2.0/BestBox-v3.2.0-tv.apk",
-  "sha256": "1bfd5d175e7c97e65c315e0e8593cbc96bff4f7bb18342292355cd41b328d764",
-  "sizeBytes": 4348415,
+  "versionCode": 54,
+  "versionName": "3.2.1-tv",
+  "tag": "v3.2.1",
+  "apkName": "BestBox-v3.2.1-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.2.1/BestBox-v3.2.1-tv.apk",
+  "sha256": "a68b5c91d316925f7ad351b45ffabb772f42ecd3e5982ddde926ef35ffb3920f",
+  "sizeBytes": 4352024,
   "publishedAt": "2026-12-28",
   "notes": [
-    "修复侧边栏聚焦时左右边线被裁切的问题，并将「电视台」选项卡置顶排在第一位",
-    "全新 IPTV6 风格 5 列电视台实时预览网格墙：一行 5 个 16:9 电视卡片，聚焦即在卡片内实时播放静音高清直播预览并保留截图缩略图",
-    "彻底修复首页/电影/剧集点击影片会跳搜索页的问题：现直达影片详情页并就地并发聚合全网多源，支持自动切源续播",
-    "全面重构为 Infuse 风格极简影院播放界面：去厚重方框、柔光渐变顶底栏、纤细纯白时间轴、轻盈圆形玻璃控制键、实时音轨与字幕切换",
-    "新增 Infuse 风格「媒体库」：支持挂载 Emby / Jellyfin、AList / OpenList 网盘（115/夸克/阿里云盘等）与标准 WebDAV / NAS，自动刮削海报墙与 4K / Dolby Vision / HDR10 / Atmos 参数并优化 4K 杜比视界直通缓冲引擎"
+    "全新 Infuse 1080p 高清全屏 16:9 横屏大海报详情页：内置 Images.loadHd (1920×1080 ARGB_8888 原画解码) + 自动拉取 TMDB 原画 / 免 Key 豆瓣 16:9 高清横屏剧照，彻底告别模糊拉伸",
+    "精简右侧 Infuse 宽幅纯白播放大按钮 + 整合式片源下拉菜单（片源名 (N源) ▾）+ 底部横向 16:9 分集剧照卡片流",
+    "举一反三同步升级「媒体库」：Emby/TMDB 全屏横幅与单集剧照简介，全部挂载源整合成单个极简下拉选择器",
+    "电视台直播播放页极致精简：隐藏「上一台」「下一台」与「播放/暂停」按钮，遥控器上下键随时直切上下频道"
   ]
 }

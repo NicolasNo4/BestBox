@@ -212,6 +212,12 @@ public final class MediaLibraryManager {
             item.category = "Series".equalsIgnoreCase(itemType) ? "Emby 剧集" : "Emby 电影";
             item.group = "Series".equalsIgnoreCase(itemType) ? "series" : "movie";
             item.poster = base + "/Items/" + id + "/Images/Primary?maxHeight=600&quality=88&api_key=" + m.token;
+            JSONArray backdrops = obj.optJSONArray("BackdropImageTags");
+            if (backdrops != null && backdrops.length() > 0) {
+                item.backdrop = base + "/Items/" + id + "/Images/Backdrop/0?maxWidth=1920&quality=90&api_key=" + m.token;
+            } else {
+                item.backdrop = base + "/Items/" + id + "/Images/Primary?maxWidth=1280&quality=90&api_key=" + m.token;
+            }
 
             String tech = extractEmbyTechTags(obj);
             if ("Movie".equalsIgnoreCase(itemType)) {
@@ -251,11 +257,16 @@ public final class MediaLibraryManager {
             item.title = series.title + " · " + label;
             item.url = base + "/Videos/" + eid + "/stream?Static=true&api_key=" + m.token;
             item.headers.put("X-Emby-Token", m.token);
-            item.poster = series.poster;
+            item.poster = base + "/Items/" + eid + "/Images/Primary?maxWidth=640&quality=88&api_key=" + m.token;
+            item.backdrop = series.backdrop;
+            item.summary = ep.optString("Overview", "");
+            long ticks = ep.optLong("RunTimeTicks", 0L);
+            String mins = ticks > 0 ? ((ticks / 600_000_000L) + " 分钟") : "";
+            String tech = extractEmbyTechTags(ep);
+            item.remarks = !mins.isEmpty() && !tech.isEmpty() ? (mins + " · " + tech) : (!mins.isEmpty() ? mins : tech);
             item.source = series.source;
             item.sourceName = series.sourceName;
             item.vodId = eid;
-            item.remarks = extractEmbyTechTags(ep);
             out.add(item);
         }
         return out;

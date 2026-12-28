@@ -183,12 +183,14 @@ public final class MediaScraper {
 
     private static void applyMeta(Catalog.Item item, JSONObject meta) {
         String p = meta.optString("poster", "");
+        String b = meta.optString("backdrop", "");
         String r = meta.optString("rating", "");
         String y = meta.optString("year", "");
         String s = meta.optString("summary", "");
         String c = meta.optString("category", "");
         String t = meta.optString("title", "");
         if (!p.isEmpty() && item.poster.isEmpty()) item.poster = p;
+        if (!b.isEmpty() && item.backdrop.isEmpty()) item.backdrop = b;
         if (!r.isEmpty() && item.rating.isEmpty()) item.rating = r;
         if (!y.isEmpty() && item.year.isEmpty()) item.year = y;
         if (!s.isEmpty() && item.summary.isEmpty()) item.summary = s;
@@ -217,6 +219,8 @@ public final class MediaScraper {
             JSONObject out = new JSONObject();
             String posterPath = best.optString("poster_path", "");
             if (!posterPath.isEmpty()) out.put("poster", "https://image.tmdb.org/t/p/w500" + posterPath);
+            String backdropPath = best.optString("backdrop_path", "");
+            if (!backdropPath.isEmpty()) out.put("backdrop", "https://image.tmdb.org/t/p/original" + backdropPath);
             double vote = best.optDouble("vote_average", 0);
             if (vote > 0.1) out.put("rating", String.format(Locale.US, "%.1f", vote));
             String date = best.optString("release_date", best.optString("first_air_date", ""));
@@ -250,6 +254,100 @@ public final class MediaScraper {
             return out;
         } catch (Exception ignored) {
             return null;
+        }
+    }
+
+    /**
+     * 为详情页自动获取真正的 16:9 高清横屏大海报/剧照（对标 Infuse / 网易爆米花）：
+     *   1. 若已配置 TMDB API Key，直接取 TMDB original 16:9 原画级横屏背景图（1920×1080 / 4K）；
+     *   2. 免 Key 默认走豆瓣高清横屏剧照接口（从剧照库筛选最宽横屏图并提取 /view/photo/l/ 原画大图，约 1200–1920px）。
+     */
+    public static String fetchHdBackdrop(Store store, String title, String year, boolean isSeries) {
+        if (title == null || title.trim().isEmpty()) return "";
+        String key = "hd-bg:" + Catalog.titleKey(title);
+        if (store != null) {
+            JSONObject cached = store.object(key);
+            if (cached != null && cached.optBoolean("done", false)) {
+                return cached.optString("url", "");
+            }
+        }
+        String found = "";
+        String tmdbKey = store != null ? store.object("preferences").optString(PREF_TMDB_KEY, "").trim() : "";
+        if (!tmdbKey.isEmpty()) {
+            JSONObject tmdb = scrapeTmdb(title, year == null ? "" : year, isSeries, tmdbKey);
+            if (tmdb != null) found = tmdb.optString("backdrop", "");
+        }
+        if (found.isEmpty()) {
+            found = fetchDoubanHorizontalStill(title);
+        }
+        if (store != null && !found.isEmpty()) {
+            try {
+                store.putObject(key, new JSONObject().put("done", true).put("url", found));
+            } catch (Exception ignored) {}
+        }
+        return found;
+    }
+
+    private static String fetchDoubanHorizontalStill(String title) {
+        try {
+            String sUrl = "https://movie.douban.com/j/subject_suggest?q=" + URLEncoder.encode(title.trim(), "UTF-8");
+            JSONArray arr = new JSONArray(Net.get(sUrl));
+            if (arr.length() == 0) return "";
+            String subjectId = "";
+            String kind = "movie";
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.optJSONObject(i);
+                if (o == null) continue;
+                String id = o.optString("id", "");
+                if (id.isEmpty()) continue;
+                subjectId = id;
+                if ("tv".equalsIgnoreCase(o.optString("type"))) kind = "tv";
+                if (Catalog.titleKey(o.optString("title", "")).equals(Catalog.titleKey(title))) break;
+            }
+            if (subjectId.isEmpty()) return "";
+
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("Referer", "https://m.douban.com/");
+            headers.put("User-Agent", "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15");
+            String pUrl = "https://m.douban.com/rexxar/api/v2/" + kind + "/" + subjectId + "/photos?type=S&count=12";
+            String resp;
+            try { resp = Net.get(pUrl, headers); }
+            catch (Exception e) {
+                // 电影/剧集类型不匹配时回退 movie 路径重试一次
+                resp = Net.get("https://m.douban.com/rexxar/api/v2/movie/" + subjectId + "/photos?type=S&count=12", headers);
+            }
+            JSONArray photos = new JSONObject(resp).optJSONArray("photos");
+            if (photos == null || photos.length() == 0) return "";
+            String bestUrl = "";
+            double bestScore = -1;
+            Pattern pidPat = Pattern.compile("/p(\\d+)\\.");
+            for (int i = 0; i < photos.length(); i++) {
+                JSONObject p = photos.optJSONObject(i);
+                if (p == null) continue;
+                JSONObject img = p.optJSONObject("image");
+                if (img == null) continue;
+                JSONObject large = img.optJSONObject("large");
+                if (large == null) large = img.optJSONObject("normal");
+                if (large == null) continue;
+                int w = large.optInt("width", 0);
+                int h = large.optInt("height", 0);
+                String u = large.optString("url", "");
+                if (u.isEmpty() || w <= 0 || h <= 0) continue;
+                double ratio = (double) w / h;
+                // 强烈偏好 16:9 横屏剧照（宽明显大于高，如 1.45 ~ 2.4）
+                if (ratio < 1.25) continue;
+                double score = 100.0 - Math.abs(ratio - 1.777) * 40.0 + Math.min(w, 1920) / 100.0;
+                if (score > bestScore) {
+                    bestScore = score;
+                    Matcher m = pidPat.matcher(u);
+                    bestUrl = m.find()
+                            ? ("https://img3.doubanio.com/view/photo/l/public/p" + m.group(1) + ".jpg")
+                            : u;
+                }
+            }
+            return bestUrl;
+        } catch (Exception ignored) {
+            return "";
         }
     }
 

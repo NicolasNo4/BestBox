@@ -9,7 +9,7 @@ import java.util.regex.*;
 public final class Catalog {
     private Catalog() {}
     public static final class Item {
-        public String title="", url="", group="", source="", sourceName="", vodId="",poster="",summary="",rating="",year="",remarks="",category="";
+        public String title="", url="", group="", source="", sourceName="", vodId="",poster="",backdrop="",summary="",rating="",year="",remarks="",category="";
         public boolean live;
         public boolean ipv6;
         public final Map<String,String> headers = new LinkedHashMap<>();
@@ -20,7 +20,7 @@ public final class Catalog {
             try {
                 j.put("title",title).put("url",url).put("group",group).put("source",source).put("sourceName",sourceName)
                  .put("vodId",vodId).put("live",live).put("ipv6",ipv6).put("headers",new JSONObject(headers))
-                 .put("poster",poster).put("summary",summary).put("rating",rating).put("year",year)
+                 .put("poster",poster).put("backdrop",backdrop).put("summary",summary).put("rating",rating).put("year",year)
                  .put("remarks",remarks).put("category",category);
                 if(!backupUrls.isEmpty()) j.put("backupUrls", new JSONArray(backupUrls));
             } catch(JSONException e) { throw new IllegalStateException(e); }
@@ -30,7 +30,7 @@ public final class Catalog {
             Item i=new Item(); i.title=j.optString("title"); i.url=j.optString("url"); i.group=j.optString("group");
             i.source=j.optString("source");i.sourceName=j.optString("sourceName");i.vodId=j.optString("vodId");i.live=j.optBoolean("live");
             i.ipv6=j.optBoolean("ipv6", isIpv6Literal(i.url));
-            i.poster=j.optString("poster");i.summary=j.optString("summary");i.rating=j.optString("rating");i.year=j.optString("year");i.remarks=j.optString("remarks");i.category=j.optString("category");
+            i.poster=j.optString("poster");i.backdrop=j.optString("backdrop");i.summary=j.optString("summary");i.rating=j.optString("rating");i.year=j.optString("year");i.remarks=j.optString("remarks");i.category=j.optString("category");
             JSONObject h=j.optJSONObject("headers");if(h!=null)for(Iterator<String> k=h.keys();k.hasNext();){String key=k.next();i.headers.put(key,h.optString(key));}
             JSONArray bu=j.optJSONArray("backupUrls");
             if(bu!=null){

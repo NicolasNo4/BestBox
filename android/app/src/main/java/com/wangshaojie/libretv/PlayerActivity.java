@@ -822,8 +822,17 @@ public final class PlayerActivity extends Activity {
         if (wallClock != null) wallClock.setText(nowTime());
 
         if (Ui.tv(this)) {
-            if (prevButton != null) prevButton.setContentDescription(item.live ? "上一台" : "上一集");
-            if (nextButton != null) nextButton.setContentDescription(item.live ? "下一台" : "下一集");
+            if (prevButton != null) {
+                prevButton.setVisibility(item.live ? View.GONE : View.VISIBLE);
+                prevButton.setContentDescription("上一集");
+            }
+            if (nextButton != null) {
+                nextButton.setVisibility(item.live ? View.GONE : View.VISIBLE);
+                nextButton.setContentDescription("下一集");
+            }
+            if (playButton != null) {
+                playButton.setVisibility(item.live ? View.GONE : View.VISIBLE);
+            }
             if (rewindBtn != null) rewindBtn.setVisibility(item.live ? View.GONE : View.VISIBLE);
             if (forwardBtn != null) forwardBtn.setVisibility(item.live ? View.GONE : View.VISIBLE);
             if (audioButton != null) audioButton.setVisibility(item.live ? View.GONE : View.VISIBLE);
@@ -845,7 +854,7 @@ public final class PlayerActivity extends Activity {
             }
             if (tvTip != null) {
                 tvTip.setText(item.live
-                        ? "↑ ↓ 换台  ·  确定 呼出控制  ·  菜单 频道列表  ·  返回 直接退出"
+                        ? "↑ ↓ 直接切换上下频道  ·  确定 呼出控制  ·  菜单 频道列表  ·  返回 直接退出"
                         : "← → 快进快退  ·  确定 暂停/播放  ·  菜单 选集  ·  返回 直接退出");
             }
             syncFavButton();
@@ -1176,8 +1185,9 @@ public final class PlayerActivity extends Activity {
         if (!Ui.tv(this)) return;
         boolean canSeek = seek != null && tvProgRow != null && tvProgRow.getVisibility() == View.VISIBLE;
         if (canSeek && requestTvFocus(seek)) return;
-        if (requestTvFocus(playButton)) return;
-        ui.post(() -> { if (!(canSeek && requestTvFocus(seek))) requestTvFocus(playButton); });
+        Button primaryBtn = (playButton != null && playButton.getVisibility() == View.VISIBLE) ? playButton : listButton;
+        if (requestTvFocus(primaryBtn)) return;
+        ui.post(() -> { if (!(canSeek && requestTvFocus(seek))) requestTvFocus(primaryBtn); });
     }
 
     private boolean requestTvFocus(View v) {
@@ -1849,8 +1859,13 @@ public final class PlayerActivity extends Activity {
                 if (down) return true;
             }
             if (down) {
-                if (eventCode == KeyEvent.KEYCODE_DPAD_UP) { if (moveFocusUp()) { scheduleHidePanel(); return true; } }
-                else if (eventCode == KeyEvent.KEYCODE_DPAD_DOWN) { if (moveFocusDown()) { scheduleHidePanel(); return true; } }
+                if (eventCode == KeyEvent.KEYCODE_DPAD_UP) {
+                    if (live()) { change(-1); return true; }
+                    if (moveFocusUp()) { scheduleHidePanel(); return true; }
+                } else if (eventCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                    if (live()) { change(1); return true; }
+                    if (moveFocusDown()) { scheduleHidePanel(); return true; }
+                }
             }
             if (eventCode == KeyEvent.KEYCODE_DPAD_LEFT || eventCode == KeyEvent.KEYCODE_DPAD_RIGHT
                     || eventCode == KeyEvent.KEYCODE_DPAD_UP || eventCode == KeyEvent.KEYCODE_DPAD_DOWN) return true;
@@ -1894,13 +1909,14 @@ public final class PlayerActivity extends Activity {
     private boolean moveFocusDown() {
         View f = focused();
         if (f == null) return false;
+        Button primaryBtn = (playButton != null && playButton.getVisibility() == View.VISIBLE) ? playButton : listButton;
         if (f == titleBack) {
             if (seek != null && tvProgRow != null && tvProgRow.getVisibility() == View.VISIBLE && seek.requestFocus()) return true;
-            if (playButton != null && playButton.requestFocus()) return true;
+            if (primaryBtn != null && primaryBtn.requestFocus()) return true;
             return false;
         }
         if (f == seek) {
-            if (playButton != null && playButton.requestFocus()) return true;
+            if (primaryBtn != null && primaryBtn.requestFocus()) return true;
         }
         return false;
     }
