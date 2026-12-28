@@ -287,14 +287,22 @@ public final class MediaLibraryManager {
             if (isEpisode && !obj.optString("SeriesId", "").isEmpty()) {
                 String sid = obj.optString("SeriesId");
                 item.poster = base + "/Items/" + sid + "/Images/Primary?maxHeight=600&quality=88&api_key=" + m.token;
-                item.backdrop = base + "/Items/" + sid + "/Images/Backdrop/0?maxWidth=1280&quality=90&api_key=" + m.token;
+                // 优先取剧集横屏剧照/单集 16:9 缩略图，绝不用竖版海报强行横拉
+                JSONArray pbt = obj.optJSONArray("ParentBackdropImageTags");
+                if (pbt != null && pbt.length() > 0) {
+                    item.backdrop = base + "/Items/" + sid + "/Images/Backdrop/0?maxWidth=1280&quality=90&api_key=" + m.token;
+                } else {
+                    item.backdrop = base + "/Items/" + id + "/Images/Primary?maxWidth=800&quality=88&api_key=" + m.token;
+                }
             } else {
                 item.poster = base + "/Items/" + id + "/Images/Primary?maxHeight=600&quality=88&api_key=" + m.token;
                 JSONArray backdrops = obj.optJSONArray("BackdropImageTags");
                 if (backdrops != null && backdrops.length() > 0) {
                     item.backdrop = base + "/Items/" + id + "/Images/Backdrop/0?maxWidth=1920&quality=90&api_key=" + m.token;
-                } else {
-                    item.backdrop = base + "/Items/" + id + "/Images/Primary?maxWidth=1280&quality=90&api_key=" + m.token;
+                }
+                JSONObject imgTags = obj.optJSONObject("ImageTags");
+                if (imgTags != null && !imgTags.optString("Logo", "").isEmpty()) {
+                    item.logo = base + "/Items/" + id + "/Images/Logo?maxWidth=720&quality=95&api_key=" + m.token;
                 }
             }
 
@@ -379,7 +387,10 @@ public final class MediaLibraryManager {
         return out;
     }
 
-    /** 提取 Emby 服务端全部多国文本字幕轨（外挂与可转 VTT 字幕），带标准语言标识。 */
+    /**
+     * 仅提取 Emby 真正的外挂侧车文本字幕（IsExternal == true，最多 4 条），避免阻塞视频流。
+     * 内封在 MKV/MP4 中的几十条多国语言字幕由 ExoPlayer 原生零开销直接解复用，绝不触发 Emby 服务端并发 FFmpeg 抽取！
+     */
     private static void extractEmbySubtitles(String base, String itemId, JSONObject obj, String token, List<Catalog.SubtitleTrack> out) {
         JSONArray sources = obj.optJSONArray("MediaSources");
         if (sources == null || sources.length() == 0) return;
@@ -388,10 +399,10 @@ public final class MediaLibraryManager {
         String msId = ms.optString("Id", itemId);
         JSONArray streams = ms.optJSONArray("MediaStreams");
         if (streams == null) return;
-        for (int i = 0; i < streams.length(); i++) {
+        for (int i = 0; i < streams.length() && out.size() < 4; i++) {
             JSONObject st = streams.optJSONObject(i);
             if (st == null || !"Subtitle".equalsIgnoreCase(st.optString("Type"))) continue;
-            if (!st.optBoolean("IsTextSubtitleStream", false) && !st.optBoolean("IsExternal", false)) continue;
+            if (!st.optBoolean("IsExternal", false) || !st.optBoolean("IsTextSubtitleStream", false)) continue;
             int idx = st.optInt("Index", -1);
             if (idx < 0) continue;
             Catalog.SubtitleTrack tr = new Catalog.SubtitleTrack();

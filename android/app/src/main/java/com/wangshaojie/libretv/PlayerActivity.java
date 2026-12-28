@@ -709,7 +709,7 @@ public final class PlayerActivity extends Activity {
         if (player != null) return player;
         // 严格硬件解码优先（如 TCL MT9653 硬解 4K/杜比视界/HEVC），仅硬解失败时自动回退软解
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setEnableDecoderFallback(true)
                 .setMediaCodecSelector(HW_FIRST_CODEC_SELECTOR);
         DefaultTrackSelector trackSelector = new DefaultTrackSelector(this);
@@ -718,7 +718,8 @@ public final class PlayerActivity extends Activity {
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowVideoNonSeamlessAdaptiveness(true)
                 .setPreferredAudioLanguages("zh", "zho", "chi", "en")
-                .setTunnelingEnabled(Ui.tv(this));
+                // 关闭 MTK Android 11 上易导致非直通音轨/4K 掉帧卡顿的强制 TV Tunneling，改用原生硬解 SurfaceView 60fps 渲染
+                .setTunnelingEnabled(false);
         if ("off".equals(prefSubLang)) {
             tb.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
         } else {
@@ -727,19 +728,20 @@ public final class PlayerActivity extends Activity {
         }
         trackSelector.setParameters(tb.build());
 
-        // 极速跳转缓冲策略：零回退缓冲（不浪费带宽缓冲拖放前的旧数据）+ 低起播阈值（600ms/900ms 立即开播）
+        // EplayerX / Infuse 级 4K 高码率流畅缓存策略：
+        //   128MB 预读大缓存（25s~60s）抗网络波动绝不卡顿；快进后 1.5s 迅速起播、仅保留 5s 回退缓冲不浪费带宽
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setAllocator(new DefaultAllocator(true, 64 * 1024))
-                .setBufferDurationsMs(15000, 45000, 600, 900)
-                .setBackBuffer(0, false)
-                .setTargetBufferBytes(64 * 1024 * 1024)
+                .setBufferDurationsMs(25000, 60000, 1500, 2500)
+                .setBackBuffer(5000, false)
+                .setTargetBufferBytes(128 * 1024 * 1024)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
         player = new ExoPlayer.Builder(this, renderers)
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .build();
-        // 关键帧就近定位：快进到任意位置立即从最近关键帧拉取起播，绝不回溯解码前面的帧
+        // 关键帧就近定位：快进到任意位置立即从最近 I 帧直达播放，不回溯解码前段数据
         player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
         player.setAudioAttributes(
                 new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
@@ -950,10 +952,12 @@ public final class PlayerActivity extends Activity {
         MediaItem.Builder media = new MediaItem.Builder().setUri(activeUrl);
         String path = activeUrl.toLowerCase(Locale.ROOT).split("\\?")[0];
         if (path.endsWith(".m3u8")) media.setMimeType(MimeTypes.APPLICATION_M3U8);
-        // 挂载 Emby / 网盘刮削到的多国语言外挂/文本字幕轨
+        // 仅挂载真正的外挂侧车字幕（内封 MKV/MP4 多国字幕由 ExoPlayer 原生零开销解复用，绝不并发拉取数十条 Emby 服务端转码 VTT 阻塞 4K 视频流！）
         if (!item.live && item.subtitles != null && !item.subtitles.isEmpty()) {
             List<MediaItem.SubtitleConfiguration> subConfigs = new ArrayList<>();
-            for (Catalog.SubtitleTrack st : item.subtitles) {
+            int maxExt = Math.min(4, item.subtitles.size());
+            for (int si = 0; si < maxExt; si++) {
+                Catalog.SubtitleTrack st = item.subtitles.get(si);
                 if (st == null || st.url == null || st.url.isEmpty()) continue;
                 String mime = (st.mime == null || st.mime.isEmpty()) ? MimeTypes.TEXT_VTT : st.mime;
                 MediaItem.SubtitleConfiguration.Builder sc = new MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(st.url))

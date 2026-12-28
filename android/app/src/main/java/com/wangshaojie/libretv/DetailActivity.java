@@ -409,6 +409,12 @@ public final class DetailActivity extends Activity {
         if (backdropView != null && !bgUrl.isEmpty()) {
             Images.loadHd(this, bgUrl, backdropView, 1920, 1080);
         }
+        if (titleLogoView != null && !film.logo.isEmpty()) {
+            Images.loadLogo(this, film.logo, titleLogoView, () -> {
+                if (titleLogoView != null) titleLogoView.setVisibility(View.VISIBLE);
+                if (titleView != null) titleView.setVisibility(View.GONE);
+            });
+        }
         // 后台拉取 TMDB 4K 无字 16:9 横幅 + 透明艺术字片名 Logo + TMDB 评分 + 剧集每集独立剧照简介
         if (!backdropFetchStarted && !film.title.isEmpty()) {
             backdropFetchStarted = true;
