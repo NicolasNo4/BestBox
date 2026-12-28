@@ -268,7 +268,7 @@ final class Ui {
         return d;
     }
 
-    /** 极简扁平 BEST 字母品牌标（用于 Disney+ 侧边栏顶部）。 */
+    /** 液态玻璃流光 B ▶ 品牌徽标（用于侧边栏左上角，与桌面图标视觉一脉相承）。 */
     static final class BrandEmblemDrawable extends android.graphics.drawable.Drawable {
         private final android.graphics.Paint paint=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
         private final int size;
@@ -279,27 +279,39 @@ final class Ui {
             canvas.save();
             canvas.translate(b.left,b.top);
             float w=b.width(), h=b.height();
-            paint.setStyle(android.graphics.Paint.Style.FILL);
-            paint.setColor(0xFF151923);
             float r=Math.min(w,h)*0.24f;
-            canvas.drawRoundRect(1f,1f,w-1f,h-1f,r,r,paint);
-            paint.setStyle(android.graphics.Paint.Style.STROKE);
-            paint.setStrokeWidth(Math.max(1.5f, h*0.03f));
-            paint.setColor(0x33FFFFFF);
-            canvas.drawRoundRect(1f,1f,w-1f,h-1f,r,r,paint);
-            // BEST 扁平几何字母
+            // 深曜石底 + 微光描边
+            paint.setShader(new android.graphics.LinearGradient(0,0,w,h,0xFF0A0F1F,0xFF151B32,android.graphics.Shader.TileMode.CLAMP));
             paint.setStyle(android.graphics.Paint.Style.FILL);
-            paint.setColor(0xFFF8FAFC);
-            paint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
-            paint.setTextAlign(android.graphics.Paint.Align.CENTER);
-            paint.setTextSize(h*0.33f);
-            android.graphics.Paint.FontMetrics fm=paint.getFontMetrics();
-            float cy=h*0.48f - (fm.ascent+fm.descent)/2f;
-            canvas.drawText("BEST", w/2f, cy, paint);
-            // 底部扁平冰蓝短条
-            paint.setColor(ACCENT);
-            float bw=w*0.34f, bh=Math.max(3f, h*0.08f);
-            canvas.drawRoundRect((w-bw)/2f, h*0.72f, (w+bw)/2f, h*0.72f+bh, bh/2f, bh/2f, paint);
+            canvas.drawRoundRect(1f,1f,w-1f,h-1f,r,r,paint);
+            paint.setShader(null);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(1.2f,h*0.03f));
+            paint.setColor(0x40FFFFFF);
+            canvas.drawRoundRect(1f,1f,w-1f,h-1f,r,r,paint);
+            // 发光渐变 B ▶ 棱镜轮廓（电光青 → 宝石蓝 → 霓虹紫粉）
+            paint.setShader(new android.graphics.LinearGradient(w*0.2f,h*0.18f,w*0.84f,h*0.82f,
+                    new int[]{0xFF38E2FF,0xFF3B82F6,0xFFC056FF,0xFFFF7EB3},
+                    new float[]{0f,0.38f,0.72f,1f},android.graphics.Shader.TileMode.CLAMP));
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(2.6f,h*0.105f));
+            paint.setStrokeJoin(android.graphics.Paint.Join.ROUND);
+            paint.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            android.graphics.Path tri=new android.graphics.Path();
+            tri.moveTo(w*0.28f,h*0.22f);
+            tri.lineTo(w*0.78f,h*0.50f);
+            tri.lineTo(w*0.28f,h*0.78f);
+            tri.close();
+            canvas.drawPath(tri,paint);
+            // B 中央双弧隔筋，形成 B 与 ▶ 融合造型
+            android.graphics.Path rib=new android.graphics.Path();
+            rib.moveTo(w*0.28f,h*0.50f);
+            rib.quadTo(w*0.56f,h*0.50f,w*0.54f,h*0.36f);
+            rib.moveTo(w*0.28f,h*0.50f);
+            rib.quadTo(w*0.56f,h*0.50f,w*0.54f,h*0.64f);
+            paint.setStrokeWidth(Math.max(1.8f,h*0.07f));
+            canvas.drawPath(rib,paint);
+            paint.setShader(null);
             canvas.restore();
         }
         @Override public int getIntrinsicWidth(){return size;}

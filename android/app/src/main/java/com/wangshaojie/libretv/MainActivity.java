@@ -727,7 +727,12 @@ public final class MainActivity extends Activity {
         scroll.setClipToPadding(false);
         scroll.setClipChildren(false);
         scroll.setTag("h:" + key);
-        int width = Ui.tv(this) ? 136 : 106;
+        boolean isLib = key != null && key.startsWith("lib:");
+        int screenDp = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density);
+        int width = Ui.tv(this)
+                ? (isLib ? Math.max(176, (screenDp - 64 - 96) / 6) : Math.max(150, (screenDp - 140 - 90) / 6))
+                : 106;
+        int gapDp = (Ui.tv(this) && isLib) ? 16 : 12;
         final boolean isRecent = "recent".equals(key);
         final boolean isFav = "favorites".equals(key);
         for (Catalog.Item item : cards) {
@@ -736,7 +741,7 @@ public final class MainActivity extends Activity {
                 attachCardLongPress(card, () -> open(item), () -> homeItemMenu(item, isRecent));
             }
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, width), -2);
-            lp.setMargins(0, 0, Ui.dp(this, 12), 0);
+            lp.setMargins(0, 0, Ui.dp(this, gapDp), 0);
             row.addView(card, lp);
         }
         box.addView(scroll);
@@ -3147,16 +3152,22 @@ public final class MainActivity extends Activity {
         PosterGrid grid = new PosterGrid(this);
         grid.setFocusable(true);
         grid.setFocusableInTouchMode(false);
-        int width = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density) - (Ui.tv(this) ? 160 : 32);
-        int columns = Math.max(3, width / (Ui.tv(this) ? 156 : 112));
+        boolean isLib = "library".equals(page);
+        int screenDp = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density);
+        int padH = (Ui.tv(this) && isLib) ? 28 : 10;
+        int hSpace = (Ui.tv(this) && isLib) ? 16 : 14;
+        int width = screenDp - (Ui.tv(this) ? (isLib ? padH * 2 : 160) : 32);
+        int columns = Ui.tv(this)
+                ? (isLib ? 6 : Math.max(4, Math.min(6, width / 184)))
+                : Math.max(3, width / 112);
         grid.setNumColumns(columns);
         grid.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-        grid.setHorizontalSpacing(Ui.dp(this, 12));
-        grid.setVerticalSpacing(Ui.dp(this, 14));
+        grid.setHorizontalSpacing(Ui.dp(this, hSpace));
+        grid.setVerticalSpacing(Ui.dp(this, isLib ? 18 : 14));
         grid.setClipToPadding(false);
         grid.setClipChildren(true);
-        grid.setPadding(Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 10), Ui.dp(this, 22));
-        int cardWidth = Math.max(96, (width - (columns - 1) * 12 - 16) / columns);
+        grid.setPadding(Ui.dp(this, padH), Ui.dp(this, 10), Ui.dp(this, padH), Ui.dp(this, 24));
+        int cardWidth = Math.max(96, (width - (columns - 1) * hSpace - 8) / columns);
         grid.setAdapter(new BaseAdapter() {
             public int getCount() { return shown.size(); }
             public Object getItem(int p) { return shown.get(p); }
@@ -4096,7 +4107,6 @@ public final class MainActivity extends Activity {
             }
         }
         if (!backStack.isEmpty()) { String target = backStack.pop(); goTo(target); return; }
-        if (!page.equals("live")) { goTo("live"); return; }
         UiDialog.confirm(this, "退出 BestBox？", "退出后将停止当前浏览，所有收藏与续播进度已保存在本地。", "继续浏览", "退出应用", this::finish, false);
     }
 

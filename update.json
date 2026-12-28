@@ -1,14 +1,15 @@
 {
-  "versionCode": 65,
-  "versionName": "3.6.6-tv",
-  "tag": "v3.6.6",
-  "apkName": "BestBox-v3.6.6-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.6/BestBox-v3.6.6-tv.apk",
-  "sha256": "65d2e913fffdd6834a8005d4d9bc09ea1943edcce042d37aa1f21d022a534282",
-  "sizeBytes": 4388466,
+  "versionCode": 66,
+  "versionName": "3.7.0-tv",
+  "tag": "v3.7.0",
+  "apkName": "BestBox-v3.7.0-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.7.0/BestBox-v3.7.0-tv.apk",
+  "sha256": "da2a4f0ceca1375ef69ca721c9d938506da760d66bf00a93b6548e4ecb4d172f",
+  "sizeBytes": 4913091,
   "publishedAt": "2026-12-28",
   "notes": [
-    "彻底消除 24fps 4K 电影在 85 寸 60Hz 下的 3:2 Pulldown 抽帧抖动感：开播即自动切换并锁定电视 120Hz 高刷模式（24×5=120 / 30×4=120 / 60×2=120 精确整数倍零抖动），直播 25/50fps 自动锁定 100Hz",
-    "关闭 ExoPlayer 内部 Surface.setFrameRate 抢占回退 60Hz，并在播放页右下角齿轮设置菜单新增「屏幕刷新率」一键手动切换（120Hz / 100Hz / 60Hz / 50Hz）"
+    "全新 VidHub 风格 3D 液态玻璃 B ▶ 品牌图标与 TV 横幅（桌面自适应图标、圆角/圆形图标、TV Banner 与应用内侧边栏徽章全套升级）",
+    "媒体库影视海报卡片尺寸大幅升级：由一行 8 张以上调整为每行约 6 张大气海报排布，浏览观感更舒展",
+    "修复在媒体库按返回键先跳转回电视台的问题，现在按返回键直接弹出「退出 BestBox？」确认弹窗"
   ]
 }
