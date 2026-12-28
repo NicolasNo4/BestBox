@@ -968,6 +968,18 @@ final class Ui {
         badge.setMargins(0,dp(c,6),dp(c,6),0);
         art.addView(rating,badge);
         if(badgeText.isEmpty())rating.setVisibility(View.GONE);
+        // 4K / Dolby Vision / HDR 左上角 Infuse 风格技术徽标
+        String techTag=extractCardTechTag(item.remarks);
+        if(!techTag.isEmpty()){
+            boolean isDv=techTag.contains("DV");
+            TextView tech=label(c,techTag,10,0xFFFFFFFF);
+            tech.setTypeface(null,Typeface.BOLD);
+            tech.setBackground(rounded(c,isDv?0xCC7B2CBF:0xCC0A84FF,0,0,6));
+            tech.setPadding(dp(c,6),dp(c,2),dp(c,6),dp(c,2));
+            FrameLayout.LayoutParams tlp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
+            tlp.setMargins(dp(c,6),dp(c,6),0,0);
+            art.addView(tech,tlp);
+        }
         if(!item.poster.isEmpty())Images.load(c,item.poster,image);
 
         card.addView(art,new LinearLayout.LayoutParams(-1,dp(c,width*14/10)));
@@ -983,6 +995,112 @@ final class Ui {
         card.addView(sub);
 
         card.setOnFocusChangeListener((v,focused)->{if(tv(c))scale(v,focused?1.055f:1f);});
+        return card;
+    }
+
+    private static String extractCardTechTag(String remarks){
+        if(remarks==null||remarks.isEmpty())return "";
+        String low=remarks.toLowerCase(java.util.Locale.ROOT);
+        boolean is4k=low.contains("4k")||low.contains("8k")||low.contains("2160p");
+        boolean isDv=low.contains("dolby vision")||low.contains("dovi")||low.contains("杜比视界");
+        boolean isHdr=low.contains("hdr");
+        if(is4k&&isDv)return "4K DV";
+        if(isDv)return "DV";
+        if(is4k&&isHdr)return "4K HDR";
+        if(is4k)return "4K";
+        if(isHdr)return "HDR";
+        return "";
+    }
+
+    /**
+     * IPTV6 风格 5 列实时预览电视台卡片（16:9 视频预览窗口 + 缓存帧 / 实时小窗视频容器 + 频道名）：
+     *   - 预览容器 tag = "previewSlot"，供 MainActivity 将单实例静音 ExoPlayer TextureView 挂载进当前聚焦卡片。
+     *   - 截图快照容器 tag = "previewThumb"，离开焦点后仍保留刚预览过的真实电视画面缩略图。
+     */
+    static LinearLayout livePreviewCard(Context c, Catalog.Item item, int cardWidthDp, boolean fav,
+                                        String qualityTag, int routeCount, long latencyMs,
+                                        android.graphics.Bitmap cachedThumb) {
+        LinearLayout card = column(c);
+        card.setBackground(focus());
+        card.setPadding(dp(c, 5), dp(c, 5), dp(c, 5), dp(c, 8));
+
+        int previewH = dp(c, Math.max(82, cardWidthDp * 9 / 16));
+        FrameLayout viewport = new FrameLayout(c);
+        clipRound(viewport, 10);
+        String mark = monogramOf(item.title);
+        int idx = Math.abs((item.title == null ? "" : item.title).hashCode()) % MORANDI_PALETTE.length;
+        GradientDrawable bg = new GradientDrawable(GradientDrawable.Orientation.TL_BR, MORANDI_PALETTE[idx]);
+        bg.setCornerRadius(dp(c, 10));
+        viewport.setBackground(bg);
+
+        // 0. 中心频道大台标（未预览前的精美电视频道封面）
+        LinearLayout center = column(c);
+        center.setGravity(Gravity.CENTER);
+        TextView logo = label(c, mark, mark.length() <= 2 ? 22 : (mark.length() <= 5 ? 16 : 13), 0xECF8FAFC);
+        logo.setTypeface(null, Typeface.BOLD);
+        logo.setGravity(Gravity.CENTER);
+        logo.setSingleLine(true);
+        center.addView(logo);
+        TextView grp = label(c, item.group.isEmpty() ? "LIVE" : item.group, 10, 0x99E2E8F0);
+        grp.setGravity(Gravity.CENTER);
+        grp.setSingleLine(true);
+        center.addView(grp);
+        viewport.addView(center, new FrameLayout.LayoutParams(-1, -1));
+
+        // 1. 历史预览真实帧缩略图（离开焦点后持续展示真实直播画面截图）
+        ImageView thumb = new ImageView(c);
+        thumb.setTag("previewThumb");
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (cachedThumb != null && !cachedThumb.isRecycled()) {
+            thumb.setImageBitmap(cachedThumb);
+            thumb.setVisibility(View.VISIBLE);
+        } else {
+            thumb.setVisibility(View.GONE);
+        }
+        viewport.addView(thumb, new FrameLayout.LayoutParams(-1, -1));
+
+        // 2. 实时静音小窗视频挂载槽（聚焦 450ms 后直接在此播放真实高清电视直播预览）
+        FrameLayout videoSlot = new FrameLayout(c);
+        videoSlot.setTag("previewSlot");
+        viewport.addView(videoSlot, new FrameLayout.LayoutParams(-1, -1));
+
+        // 3. 左上角直播/画质小标
+        TextView liveTag = label(c, "IPv4 " + (qualityTag == null || qualityTag.isEmpty() ? "HD" : qualityTag), 9, 0xFF7CE8A0);
+        liveTag.setTag("previewBadge");
+        liveTag.setTypeface(null, Typeface.BOLD);
+        liveTag.setBackground(rounded(c, 0xB8090C12, 0x5530D158, 1, 999));
+        liveTag.setPadding(dp(c, 6), dp(c, 2), dp(c, 6), dp(c, 2));
+        FrameLayout.LayoutParams ltLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        ltLp.setMargins(dp(c, 6), dp(c, 6), 0, 0);
+        viewport.addView(liveTag, ltLp);
+
+        // 4. 右上角实时测活延迟
+        if (latencyMs > 0) {
+            TextView ms = label(c, latencyMs + "ms", 9, latencyMs < 900 ? 0xFF7CE8A0 : WARN);
+            ms.setTypeface(null, Typeface.BOLD);
+            ms.setBackground(rounded(c, 0xB8090C12, 0, 0, 999));
+            ms.setPadding(dp(c, 6), dp(c, 2), dp(c, 6), dp(c, 2));
+            FrameLayout.LayoutParams msLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+            msLp.setMargins(0, dp(c, 6), dp(c, 6), 0);
+            viewport.addView(ms, msLp);
+        }
+
+        card.addView(viewport, new LinearLayout.LayoutParams(-1, previewH));
+
+        // 底部频道名称 + 线路数
+        TextView titleView = label(c, (fav ? "★ " : "") + item.title, 13, TEXT);
+        titleView.setTypeface(null, Typeface.BOLD);
+        titleView.setSingleLine(true);
+        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleView.setPadding(dp(c, 5), dp(c, 7), dp(c, 4), 0);
+        card.addView(titleView);
+
+        String sub = routeCount > 1 ? (routeCount + " 条备用线路") : (item.group.isEmpty() ? "高清直播" : item.group);
+        TextView subView = label(c, sub, 10, MUTED);
+        subView.setSingleLine(true);
+        subView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        subView.setPadding(dp(c, 5), dp(c, 2), dp(c, 4), 0);
+        card.addView(subView);
         return card;
     }
 

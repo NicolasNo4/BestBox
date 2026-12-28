@@ -3,10 +3,20 @@ package com.wangshaojie.libretv;
 import android.app.*;
 import android.content.*;
 import android.content.pm.ActivityInfo;
+import android.graphics.Bitmap;
 import android.net.Uri;
 import android.os.*;
+import android.util.LruCache;
 import android.view.*;
 import android.widget.*;
+import androidx.media3.common.MediaItem;
+import androidx.media3.common.MimeTypes;
+import androidx.media3.datasource.DefaultDataSource;
+import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import org.json.*;
 import java.text.SimpleDateFormat;
 import java.util.*;
@@ -40,9 +50,24 @@ public final class MainActivity extends Activity {
     private LinearLayout ipv6CatRow;
     private final ExecutorService ipv6SyncExecutor = Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicBoolean ipv6SyncCancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
-    private volatile boolean ipv6SyncRunning = false;
+    private boolean ipv6SyncRunning = false;
     private String ipv6SyncStatusText = "";
     private List<Catalog.Item> ipv6Channels = new ArrayList<>();
+    // 5 列电视台实时静音小窗预览引擎（单实例复用，零多解码器崩溃，离开后自动截帧保鲜）
+    private ExoPlayer livePreviewPlayer;
+    private TextureView livePreviewTexture;
+    private TextView livePreviewBadgeView;
+    private String livePreviewBadgeRestText = "IPv4 HD";
+    private String livePreviewUrl = "";
+    private int livePreviewPos = -1;
+    private Runnable pendingPreviewTask;
+    private final LruCache<String, Bitmap> previewThumbs = new LruCache<>(24);
+    // Infuse 个人媒体库状态
+    private List<Catalog.Item> libraryItems = new ArrayList<>();
+    private String activeMountFilter = "";
+    private boolean librarySyncRunning = false;
+    private String libraryStatusText = "";
+    private TextView libraryBannerView;
     private final Map<String, View> navigation = new LinkedHashMap<>();
     private final List<TextView> navLabels = new ArrayList<>();
     private final Map<String, View> navBars = new LinkedHashMap<>();
@@ -109,15 +134,17 @@ public final class MainActivity extends Activity {
         LinearLayout nav = tv ? Ui.column(this) : Ui.row(this);
         navRail = nav;
         if (tv) {
+            nav.setClipChildren(false);
+            nav.setClipToPadding(false);
             nav.setBackground(new android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                     new int[]{0xF00D111D, 0xEC080B13}));
             nav.setGravity(Gravity.START);
-            nav.setPadding(Ui.dp(this, 10), Ui.dp(this, 18), Ui.dp(this, 10), Ui.dp(this, 16));
+            nav.setPadding(Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 16));
             // 顶部极简扁平 BEST 品牌标
             LinearLayout brandRow = Ui.row(this);
             brandRow.setGravity(Gravity.CENTER_VERTICAL);
-            brandRow.setPadding(Ui.dp(this, 6), 0, 0, Ui.dp(this, 20));
+            brandRow.setPadding(Ui.dp(this, 8), 0, 0, Ui.dp(this, 18));
             ImageView mark = new ImageView(this);
             mark.setImageDrawable(new Ui.BrandEmblemDrawable(Ui.dp(this, 42)));
             mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -132,15 +159,16 @@ public final class MainActivity extends Activity {
             nav.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         }
 
+        // 「电视台」选项卡排在最前面；新增 Infuse 风格「媒体库」（网盘 / WebDAV / Emby）
         String[] names = tv
-                ? new String[]{"首页", "电影", "剧集", "电视台", "搜索", "我的"}
-                : new String[]{"首页", "电影", "电视台", "搜索", "我的"};
+                ? new String[]{"电视台", "首页", "电影", "剧集", "媒体库", "搜索", "我的"}
+                : new String[]{"电视台", "首页", "电影", "媒体库", "搜索", "我的"};
         String[] keys = tv
-                ? new String[]{"home", "movie", "tv", "live", "search", "my"}
-                : new String[]{"home", "movie", "live", "search", "my"};
+                ? new String[]{"live", "home", "movie", "tv", "library", "search", "my"}
+                : new String[]{"live", "home", "movie", "library", "search", "my"};
         Runnable[] actions = tv
-                ? new Runnable[]{this::home, () -> browsePrimary("movie"), () -> browsePrimary("tv"), this::live, this::search, this::mine}
-                : new Runnable[]{this::home, () -> browsePrimary("movie"), this::live, this::search, this::mine};
+                ? new Runnable[]{this::live, this::home, () -> browsePrimary("movie"), () -> browsePrimary("tv"), this::library, this::search, this::mine}
+                : new Runnable[]{this::live, this::home, () -> browsePrimary("movie"), this::library, this::search, this::mine};
 
         for (int n = 0; n < names.length; n++) {
             final Runnable act = actions[n];
@@ -151,8 +179,8 @@ public final class MainActivity extends Activity {
                     act.run();
                 });
                 navigation.put(key, itemRow);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 48));
-                lp.setMargins(0, Ui.dp(this, 3), 0, Ui.dp(this, 3));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
+                lp.setMargins(Ui.dp(this, 4), Ui.dp(this, 3), Ui.dp(this, 4), Ui.dp(this, 3));
                 nav.addView(itemRow, lp);
             } else {
                 Button button = Ui.navigation(this, names[n], key, () -> {
@@ -169,7 +197,7 @@ public final class MainActivity extends Activity {
             ver.setGravity(Gravity.CENTER);
             ver.setPadding(Ui.dp(this, 16), 0, 0, 0);
             nav.addView(ver);
-            root.addView(nav, new LinearLayout.LayoutParams(Ui.dp(this, 176), -1));
+            root.addView(nav, new LinearLayout.LayoutParams(Ui.dp(this, 184), -1));
             View divider = new View(this);
             divider.setBackgroundColor(0x26FFFFFF);
             root.addView(divider, new LinearLayout.LayoutParams(1, -1));
@@ -394,8 +422,6 @@ public final class MainActivity extends Activity {
         row.setOnClickListener(v -> action.run());
         row.setOnFocusChangeListener((v, focused) -> {
             syncDisneyItemVisual(key, row, focused, row.isSelected());
-            if (focused) Ui.scale(v, 1.03f);
-            else Ui.scale(v, 1f);
         });
         row.setOnKeyListener((v, keyCode, event) -> {
             if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && event.getAction() == KeyEvent.ACTION_DOWN) {
@@ -433,7 +459,7 @@ public final class MainActivity extends Activity {
         navExpanded = expanded;
         ViewGroup.LayoutParams lp = navRail.getLayoutParams();
         if (lp != null) {
-            lp.width = Ui.dp(this, expanded ? 176 : 74);
+            lp.width = Ui.dp(this, expanded ? 184 : 78);
             navRail.setLayoutParams(lp);
         }
         for (TextView lbl : navLabels) lbl.setVisibility(expanded ? View.VISIBLE : View.GONE);
@@ -441,8 +467,8 @@ public final class MainActivity extends Activity {
     }
 
     private static boolean isPrimary(String key) {
-        return key.equals("home") || key.equals("catalog:movie") || key.equals("catalog:tv")
-                || key.equals("live") || key.equals("search") || key.equals("my");
+        return key.equals("live") || key.equals("home") || key.equals("catalog:movie") || key.equals("catalog:tv")
+                || key.equals("library") || key.equals("search") || key.equals("my");
     }
 
     private void goTo(String key) {
@@ -451,6 +477,7 @@ public final class MainActivity extends Activity {
             if (key.equals("home")) home();
             else if (key.equals("search") || key.equals("vod")) search();
             else if (key.equals("ipv6") || key.equals("live")) live();
+            else if (key.equals("library")) library();
             else if (key.equals("my")) mine();
             else if (key.startsWith("catalog:")) {
                 String rest = key.substring(8);
@@ -1160,10 +1187,479 @@ public final class MainActivity extends Activity {
         content.addView(catScroll);
         content.addView(Ui.gap(this, 10));
 
-        createList();
+        createLivePreviewGrid();
         renderIpv6Categories();
         filterIpv6();
         if (ipv6Channels.isEmpty() && !ipv6SyncRunning) startIpv6AutoSync(false);
+    }
+
+    // ================= IPTV6 风格 5 列电视台实时预览网格与单实例静音预览引擎 =================
+
+    private void createLivePreviewGrid() {
+        LivePreviewGrid grid = new LivePreviewGrid(this);
+        grid.setFocusable(true);
+        grid.setFocusableInTouchMode(false);
+        int columns = Ui.tv(this) ? 5 : 2;
+        grid.setNumColumns(columns);
+        grid.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
+        grid.setHorizontalSpacing(Ui.dp(this, 10));
+        grid.setVerticalSpacing(Ui.dp(this, 12));
+        grid.setClipToPadding(false);
+        grid.setClipChildren(true);
+        grid.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 16));
+        int screenDp = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density) - (Ui.tv(this) ? 140 : 28);
+        final int cardWidth = Math.max(120, (screenDp - (columns - 1) * 10 - 12) / columns);
+
+        grid.setAdapter(new BaseAdapter() {
+            public int getCount() { return shown.size(); }
+            public Object getItem(int p) { return shown.get(p); }
+            public long getItemId(int p) { return p; }
+            public View getView(int p, View old, ViewGroup parent) {
+                Catalog.Item item = shown.get(p);
+                JSONObject health = channelHealth.optJSONObject(item.url);
+                long latency = (health != null && health.optBoolean("ok")) ? health.optLong("millis", 0L) : 0L;
+                String qTag = (item.title.contains("4K") || item.title.contains("8K")) ? "4K" : "HD";
+                Bitmap thumb = previewThumbs.get(item.url);
+                LinearLayout card = Ui.livePreviewCard(
+                        MainActivity.this, item, cardWidth, store.favorite(item), qTag,
+                        item.allUrls().size(), latency, thumb);
+                card.setTag(Integer.valueOf(p));
+                card.setSelected(p == grid.getSelectedItemPosition() && grid.isFocused());
+                return card;
+            }
+        });
+        grid.setOnItemClickListener((parent, v, p, id) -> {
+            if (p >= 0 && p < shown.size()) {
+                stopLivePreview(true);
+                open(shown.get(p));
+            }
+        });
+        grid.setOnItemLongClickListener((parent, v, p, id) -> {
+            if (p >= 0 && p < shown.size()) itemMenu(shown.get(p));
+            return true;
+        });
+        list = grid;
+        content.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+    }
+
+    private final class LivePreviewGrid extends GridView {
+        private int savedSel = 0;
+        LivePreviewGrid(Context c) { super(c); }
+        private void syncPreviewSelection() {
+            int sel = getSelectedItemPosition();
+            boolean focused = isFocused();
+            for (int n = 0; n < getChildCount(); n++) {
+                View child = getChildAt(n);
+                if (child == null) continue;
+                Object tag = child.getTag();
+                int pos = tag instanceof Integer ? ((Integer) tag).intValue() : -1;
+                boolean on = sel >= 0 && pos == sel && focused;
+                if (child.isSelected() != on) child.setSelected(on);
+            }
+            if (focused && sel >= 0 && sel < shown.size() && sel != livePreviewPos) {
+                scheduleLivePreview(sel);
+            } else if (!focused && livePreviewPos >= 0) {
+                stopLivePreview(true);
+            }
+        }
+        @Override protected void onFocusChanged(boolean gainFocus, int direction, android.graphics.Rect prev) {
+            if (!gainFocus) {
+                int cur = getSelectedItemPosition();
+                if (cur >= 0) savedSel = cur;
+            }
+            super.onFocusChanged(gainFocus, direction, prev);
+            if (gainFocus && getCount() > 0) {
+                int sel = getSelectedItemPosition();
+                if (sel < 0 || sel >= getCount()) setSelection(Math.max(0, Math.min(savedSel, getCount() - 1)));
+            }
+            syncPreviewSelection();
+            invalidate();
+        }
+        @Override protected void dispatchDraw(android.graphics.Canvas canvas) {
+            int cur = getSelectedItemPosition();
+            if (cur >= 0) savedSel = cur;
+            syncPreviewSelection();
+            super.dispatchDraw(canvas);
+        }
+    }
+
+    private void scheduleLivePreview(final int position) {
+        if (pendingPreviewTask != null) clockHandler.removeCallbacks(pendingPreviewTask);
+        livePreviewPos = position;
+        pendingPreviewTask = () -> {
+            if (!"live".equals(page) || isFinishing() || isDestroyed()) return;
+            if (list == null || !list.isFocused() || list.getSelectedItemPosition() != position) return;
+            startLivePreviewAt(position);
+        };
+        clockHandler.postDelayed(pendingPreviewTask, 450);
+    }
+
+    private void startLivePreviewAt(int position) {
+        if (position < 0 || position >= shown.size() || !(list instanceof GridView)) return;
+        Catalog.Item item = shown.get(position);
+        if (item.url == null || item.url.isEmpty()) return;
+        if (item.url.equals(livePreviewUrl) && livePreviewPlayer != null && livePreviewTexture != null && livePreviewTexture.getParent() != null) {
+            return;
+        }
+        // 先抓取上一个正在预览频道的真实画面缩略图，避免切走后变黑
+        capturePreviewSnapshot();
+
+        View targetCard = null;
+        for (int n = 0; n < list.getChildCount(); n++) {
+            View child = list.getChildAt(n);
+            if (child != null && Integer.valueOf(position).equals(child.getTag())) {
+                targetCard = child;
+                break;
+            }
+        }
+        if (targetCard == null) return;
+        View slotView = findByTag(targetCard, "previewSlot");
+        if (!(slotView instanceof FrameLayout)) return;
+        FrameLayout slot = (FrameLayout) slotView;
+
+        try {
+            if (livePreviewTexture == null) {
+                livePreviewTexture = new TextureView(this);
+                livePreviewTexture.setFocusable(false);
+            } else if (livePreviewTexture.getParent() instanceof ViewGroup) {
+                ((ViewGroup) livePreviewTexture.getParent()).removeView(livePreviewTexture);
+            }
+            slot.removeAllViews();
+            slot.addView(livePreviewTexture, new FrameLayout.LayoutParams(-1, -1));
+
+            if (livePreviewPlayer == null) {
+                DefaultLoadControl lc = new DefaultLoadControl.Builder()
+                        .setBufferDurationsMs(4000, 12000, 800, 1500)
+                        .build();
+                livePreviewPlayer = new ExoPlayer.Builder(this,
+                        new DefaultRenderersFactory(this).setEnableDecoderFallback(true))
+                        .setLoadControl(lc)
+                        .build();
+                livePreviewPlayer.setVolume(0f);
+            }
+            livePreviewPlayer.setVideoTextureView(livePreviewTexture);
+
+            DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
+                    .setUserAgent(Net.BROWSER_UA)
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(5000)
+                    .setReadTimeoutMs(6000);
+            MediaItem.Builder mb = new MediaItem.Builder().setUri(item.url);
+            if (item.url.toLowerCase(Locale.ROOT).split("\\?")[0].endsWith(".m3u8")) {
+                mb.setMimeType(MimeTypes.APPLICATION_M3U8);
+            }
+            livePreviewPlayer.setMediaSource(
+                    new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http))
+                            .createMediaSource(mb.build()));
+            livePreviewPlayer.prepare();
+            livePreviewPlayer.setPlayWhenReady(true);
+            livePreviewUrl = item.url;
+
+            View badgeView = findByTag(targetCard, "previewBadge");
+            if (livePreviewBadgeView != null && livePreviewBadgeView != badgeView) {
+                livePreviewBadgeView.setText(livePreviewBadgeRestText);
+                livePreviewBadgeView.setTextColor(0xFF7CE8A0);
+                livePreviewBadgeView.setBackground(Ui.rounded(this, 0xB8090C12, 0x5530D158, 1, 999));
+                livePreviewBadgeView = null;
+            }
+            if (badgeView instanceof TextView) {
+                TextView bt = (TextView) badgeView;
+                livePreviewBadgeRestText = (item.title.contains("4K") || item.title.contains("8K")) ? "IPv4 4K" : "IPv4 HD";
+                livePreviewBadgeView = bt;
+                bt.setText("● LIVE 预览");
+                bt.setTextColor(0xFFFFFFFF);
+                bt.setBackground(Ui.rounded(this, Ui.GOOGLE_RED, 0, 0, 999));
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void capturePreviewSnapshot() {
+        if (livePreviewTexture == null || livePreviewUrl.isEmpty()) return;
+        try {
+            if (livePreviewTexture.isAvailable()) {
+                Bitmap bmp = livePreviewTexture.getBitmap(320, 180);
+                if (bmp != null) previewThumbs.put(livePreviewUrl, bmp);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void stopLivePreview(boolean captureFrame) {
+        if (pendingPreviewTask != null) {
+            clockHandler.removeCallbacks(pendingPreviewTask);
+            pendingPreviewTask = null;
+        }
+        if (captureFrame) capturePreviewSnapshot();
+        if (livePreviewBadgeView != null) {
+            livePreviewBadgeView.setText(livePreviewBadgeRestText);
+            livePreviewBadgeView.setTextColor(0xFF7CE8A0);
+            livePreviewBadgeView.setBackground(Ui.rounded(this, 0xB8090C12, 0x5530D158, 1, 999));
+            livePreviewBadgeView = null;
+        }
+        livePreviewPos = -1;
+        livePreviewUrl = "";
+        if (livePreviewTexture != null && livePreviewTexture.getParent() instanceof ViewGroup) {
+            ((ViewGroup) livePreviewTexture.getParent()).removeView(livePreviewTexture);
+        }
+        if (livePreviewPlayer != null) {
+            try { livePreviewPlayer.setPlayWhenReady(false); } catch (Throwable ignored) {}
+            try { livePreviewPlayer.stop(); } catch (Throwable ignored) {}
+            try { livePreviewPlayer.clearMediaItems(); } catch (Throwable ignored) {}
+            try { livePreviewPlayer.release(); } catch (Throwable ignored) {}
+            livePreviewPlayer = null;
+        }
+    }
+
+    // ================= Infuse 个人媒体库（Emby / Jellyfin + 网盘 AList / WebDAV + 自动刮削） =================
+
+    private void library() {
+        reset("library");
+        boolean tv = Ui.tv(this);
+        if (libraryItems.isEmpty()) libraryItems = store.cached(MediaLibraryManager.CACHE_KEY);
+        List<MediaLibraryManager.Mount> mounts = MediaLibraryManager.loadMounts(store);
+
+        // 顶部 Infuse 玻璃工具条
+        LinearLayout top = Ui.row(this);
+        top.setBackground(Ui.glassRect(this, 0x24FFFFFF, 0x10FFFFFF, Ui.GLASS_RIM, 1, 18));
+        top.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
+        LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(-1, -2);
+        topLp.setMargins(0, 0, tv ? Ui.dp(this, 82) : 0, Ui.dp(this, 10));
+
+        TextView badge = Ui.label(this, "4K · Dolby Vision", 11, 0xFFFFFFFF);
+        badge.setTypeface(null, android.graphics.Typeface.BOLD);
+        badge.setBackground(Ui.rounded(this, 0xCC7B2CBF, 0, 0, 999));
+        badge.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
+        bLp.setMargins(0, 0, Ui.dp(this, 12), 0);
+        top.addView(badge, bLp);
+
+        String defMsg = mounts.isEmpty()
+                ? "挂载 Emby / 网盘 / WebDAV，自动刮削海报墙并直连 4K 杜比视界"
+                : (libraryStatusText.isEmpty()
+                        ? ("已挂载 " + mounts.size() + " 个媒体库 · 共 " + libraryItems.size() + " 部影片")
+                        : libraryStatusText);
+        libraryBannerView = Ui.label(this, defMsg, 13, Ui.TEXT);
+        libraryBannerView.setSingleLine(true);
+        libraryBannerView.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(libraryBannerView, new LinearLayout.LayoutParams(0, -2, 1));
+
+        top.addView(Ui.softIcon(this, "plus", "Emby", () -> editMountDialog(null, MediaLibraryManager.TYPE_EMBY)));
+        top.addView(Ui.softIcon(this, "cloud", "网盘/DAV", () -> editMountDialog(null, MediaLibraryManager.TYPE_ALIST)));
+        top.addView(Ui.softIcon(this, "settings", "刮削设置", this::openScraperSettings));
+        if (!mounts.isEmpty()) {
+            top.addView(Ui.softIcon(this, "retry", "刷新刮削", () -> syncMediaLibrary(activeMountFilter)));
+        }
+        content.addView(top, topLp);
+
+        // 已挂载源切换胶囊（点击筛选，长按编辑/删除）
+        if (!mounts.isEmpty()) {
+            LinearLayout mountRow = Ui.row(this);
+            mountRow.addView(Ui.chipOutline(this, "全部媒体库 (" + libraryItems.size() + ")", activeMountFilter.isEmpty(), () -> {
+                activeMountFilter = "";
+                library();
+            }));
+            for (MediaLibraryManager.Mount m : mounts) {
+                Button chip = Ui.chipOutline(this, m.name + " · " + m.typeBadge(), m.id.equals(activeMountFilter), () -> {
+                    if (m.id.equals(activeMountFilter)) mountOptionsDialog(m);
+                    else { activeMountFilter = m.id; library(); }
+                });
+                chip.setOnLongClickListener(v -> { mountOptionsDialog(m); return true; });
+                mountRow.addView(chip);
+            }
+            HorizontalScrollView mScroll = Ui.hScroll(this, mountRow);
+            content.addView(mScroll);
+            content.addView(Ui.gap(this, 8));
+        }
+
+        // 筛选当前展示的个人媒体库影片
+        shown.clear();
+        for (Catalog.Item it : libraryItems) {
+            if (activeMountFilter.isEmpty() || it.source.endsWith(":" + activeMountFilter)) {
+                shown.add(it);
+            }
+        }
+
+        if (mounts.isEmpty() || shown.isEmpty()) {
+            // Infuse 风格空状态玻璃引导面板
+            LinearLayout guide = Ui.column(this);
+            guide.setBackground(Ui.glassRect(this, 0x26FFFFFF, 0x10FFFFFF, Ui.GLASS_RIM, 1, 22));
+            guide.setPadding(Ui.dp(this, 32), Ui.dp(this, 28), Ui.dp(this, 32), Ui.dp(this, 28));
+            guide.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
+            glp.setMargins(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), 0);
+
+            TextView h = Ui.label(this, mounts.isEmpty() ? "欢迎使用 Infuse 风格个人媒体库" : "媒体库尚未扫描到影片", 22, Ui.TEXT);
+            h.setTypeface(null, android.graphics.Typeface.BOLD);
+            guide.addView(h);
+            guide.addView(Ui.gap(this, 8));
+
+            TextView desc = Ui.label(this,
+                    "支持直连挂载 Emby / Jellyfin 服务器、AList / OpenList 网盘（115 / 夸克 / 阿里云盘 / 百度网盘）及标准 WebDAV / NAS。\n"
+                            + "自动识别片名、季集与 4K / Dolby Vision / HDR10 / Atmos 参数并刮削中文海报墙，硬件直通流畅解码 4K 杜比视界。",
+                    14, Ui.MUTED);
+            desc.setLineSpacing(Ui.dp(this, 5), 1);
+            guide.addView(desc);
+            guide.addView(Ui.gap(this, 22));
+
+            LinearLayout btnRow = Ui.row(this);
+            btnRow.addView(Ui.actionPrimary(this, "plus", "挂载 Emby / Jellyfin", () -> editMountDialog(null, MediaLibraryManager.TYPE_EMBY)));
+            Button bCloud = Ui.outlineIcon(this, "cloud", "挂载网盘 (AList / WebDAV)", () -> editMountDialog(null, MediaLibraryManager.TYPE_ALIST));
+            ((LinearLayout.LayoutParams) bCloud.getLayoutParams()).leftMargin = Ui.dp(this, 10);
+            btnRow.addView(bCloud);
+            Button bTmdb = Ui.outlineIcon(this, "settings", "配置 TMDB 刮削秘钥", this::openScraperSettings);
+            ((LinearLayout.LayoutParams) bTmdb.getLayoutParams()).leftMargin = Ui.dp(this, 10);
+            btnRow.addView(bTmdb);
+            if (!mounts.isEmpty()) {
+                Button bSync = Ui.outlineIcon(this, "retry", "立即扫描刮削", () -> syncMediaLibrary(activeMountFilter));
+                ((LinearLayout.LayoutParams) bSync.getLayoutParams()).leftMargin = Ui.dp(this, 10);
+                btnRow.addView(bSync);
+            }
+            guide.addView(btnRow);
+            content.addView(guide, glp);
+            status.setText("个人媒体库支持 4K / Dolby Vision 原画直连 · 再次点击已选中的挂载标签可编辑或移除");
+            return;
+        }
+
+        createGrid();
+        refresh();
+        status.setText("Infuse 媒体库 · 共 " + shown.size() + " 部影片 · 原画直连支持 4K / 杜比视界");
+    }
+
+    private void mountOptionsDialog(MediaLibraryManager.Mount m) {
+        UiDialog.list(this, m.name + " · " + m.typeBadge(),
+                new String[]{"立即扫描并刮削此库", "编辑连接配置", "移除此挂载"}, -1, idx -> {
+                    if (idx == 0) syncMediaLibrary(m.id);
+                    else if (idx == 1) editMountDialog(m, m.type);
+                    else UiDialog.confirm(this, "移除媒体库挂载？", "仅移除「" + m.name + "」的连接配置，不会删除你网盘或 Emby 里的任何文件。", "取消", "移除", () -> {
+                        MediaLibraryManager.removeMount(store, m.id);
+                        if (m.id.equals(activeMountFilter)) activeMountFilter = "";
+                        libraryItems = store.cached(MediaLibraryManager.CACHE_KEY);
+                        library();
+                    });
+                });
+    }
+
+    private void editMountDialog(MediaLibraryManager.Mount old, String defaultType) {
+        LinearLayout fields = Ui.column(this);
+        int p = Ui.dp(this, 10);
+        fields.setPadding(p, p, p, p);
+
+        final String[] pickedType = {old != null ? old.type : defaultType};
+        final LinearLayout typeRow = Ui.row(this);
+        Button bEmby = Ui.chipOutline(this, "Emby / Jellyfin", MediaLibraryManager.TYPE_EMBY.equals(pickedType[0]), () -> {
+            pickedType[0] = MediaLibraryManager.TYPE_EMBY;
+            markChip(typeRow, 0);
+        });
+        Button bAlist = Ui.chipOutline(this, "AList / OpenList 网盘", MediaLibraryManager.TYPE_ALIST.equals(pickedType[0]), () -> {
+            pickedType[0] = MediaLibraryManager.TYPE_ALIST;
+            markChip(typeRow, 1);
+        });
+        Button bDav = Ui.chipOutline(this, "WebDAV / NAS", MediaLibraryManager.TYPE_WEBDAV.equals(pickedType[0]), () -> {
+            pickedType[0] = MediaLibraryManager.TYPE_WEBDAV;
+            markChip(typeRow, 2);
+        });
+        typeRow.addView(bEmby);
+        typeRow.addView(bAlist);
+        typeRow.addView(bDav);
+        fields.addView(typeRow);
+        fields.addView(Ui.gap(this, 10));
+
+        EditText nameEd = Ui.input(this, "名称（如：家庭 Emby / 115网盘 / 极空间）");
+        EditText urlEd = Ui.input(this, "服务器地址（如 http://192.168.31.10:8096 或 http://ip:5244）");
+        EditText userEd = Ui.input(this, "用户名（Emby 用 API Key 时可留空）");
+        EditText passEd = Ui.input(this, "密码（可选）");
+        passEd.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText tokenOrPathEd = Ui.input(this, "Emby API Key 或 网盘/WebDAV 起始目录（如 /电影）");
+        if (old != null) {
+            nameEd.setText(old.name);
+            urlEd.setText(old.url);
+            userEd.setText(old.username);
+            passEd.setText(old.password);
+            tokenOrPathEd.setText(MediaLibraryManager.TYPE_EMBY.equals(old.type) ? old.token : old.path);
+        }
+        fields.addView(nameEd);
+        fields.addView(Ui.gap(this, 8));
+        fields.addView(urlEd);
+        fields.addView(Ui.gap(this, 8));
+        fields.addView(userEd);
+        fields.addView(Ui.gap(this, 8));
+        fields.addView(passEd);
+        fields.addView(Ui.gap(this, 8));
+        fields.addView(tokenOrPathEd);
+
+        ScrollView sv = Ui.scroll(this, fields);
+        UiDialog.form(this, old == null ? "挂载媒体库 / 网盘" : "编辑媒体库挂载", sv, "取消", "保存并刮削", () -> {
+            String rawUrl = Catalog.httpUrl(urlEd.getText().toString(), null);
+            if (rawUrl == null) { urlEd.setError("请输入有效的 http:// 或 https:// 地址"); return false; }
+            MediaLibraryManager.Mount m = old != null ? old : new MediaLibraryManager.Mount();
+            m.type = pickedType[0];
+            String n = nameEd.getText().toString().trim();
+            m.name = n.isEmpty() ? m.typeBadge() : n;
+            m.url = rawUrl;
+            m.username = userEd.getText().toString().trim();
+            m.password = passEd.getText().toString();
+            String extra = tokenOrPathEd.getText().toString().trim();
+            if (MediaLibraryManager.TYPE_EMBY.equals(m.type)) {
+                m.token = extra;
+                m.path = "/";
+            } else {
+                m.path = extra.isEmpty() ? "/" : extra;
+            }
+            MediaLibraryManager.addOrUpdateMount(store, m);
+            library();
+            syncMediaLibrary("");
+            return true;
+        });
+    }
+
+    private void openScraperSettings() {
+        LinearLayout fields = Ui.column(this);
+        Ui.padding(fields, 8);
+        fields.addView(Ui.label(this, "配置 TMDB API Key 可获得最精准的中文海报、评分与剧情简介；留空时会自动使用免 Key 豆瓣刮削。", 13, Ui.MUTED));
+        fields.addView(Ui.gap(this, 10));
+        EditText keyEd = Ui.input(this, "TMDB API Key（可选，留空自动用豆瓣）");
+        keyEd.setText(store.object("preferences").optString(MediaScraper.PREF_TMDB_KEY, ""));
+        fields.addView(keyEd);
+        UiDialog.form(this, "Infuse 刮削设置", fields, "取消", "保存", () -> {
+            try {
+                JSONObject prefs = store.object("preferences");
+                prefs.put(MediaScraper.PREF_TMDB_KEY, keyEd.getText().toString().trim());
+                store.putObject("preferences", prefs);
+                Ui.toast(this, "刮削配置已保存");
+            } catch (Exception ignored) {}
+            return true;
+        });
+    }
+
+    private void syncMediaLibrary(String onlyMountId) {
+        if (librarySyncRunning) { Ui.toast(this, "正在扫描并刮削媒体库，请稍候…"); return; }
+        librarySyncRunning = true;
+        libraryStatusText = "正在连接并扫描媒体库…";
+        if (libraryBannerView != null && "library".equals(page)) libraryBannerView.setText(libraryStatusText);
+        workers.submit(() -> {
+            try {
+                List<Catalog.Item> scanned = MediaLibraryManager.syncAll(store, onlyMountId, msg -> runOnUiThread(() -> {
+                    libraryStatusText = msg;
+                    if (libraryBannerView != null && "library".equals(page)) libraryBannerView.setText(msg);
+                }));
+                runOnUiThread(() -> {
+                    librarySyncRunning = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (onlyMountId == null || onlyMountId.isEmpty()) libraryItems = scanned;
+                    else libraryItems = store.cached(MediaLibraryManager.CACHE_KEY);
+                    libraryStatusText = "刮削完成 · 共 " + scanned.size() + " 部影片（支持 4K / 杜比视界直连）";
+                    Ui.toast(this, libraryStatusText);
+                    if ("library".equals(page)) library();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    librarySyncRunning = false;
+                    if (isFinishing() || isDestroyed()) return;
+                    libraryStatusText = "扫描失败：" + error(e);
+                    if (libraryBannerView != null && "library".equals(page)) libraryBannerView.setText(libraryStatusText);
+                    Ui.message(this, "媒体库扫描失败：" + error(e));
+                });
+            }
+        });
     }
 
     private void renderIpv6Categories() {
@@ -1516,6 +2012,7 @@ public final class MainActivity extends Activity {
     // ================= 核心页面切换 =================
 
     private void reset(String next) {
+        stopLivePreview(true);
         saveSnapshot();
         generation++;
         for (Future<?> task : tasks) task.cancel(true);
@@ -1535,6 +2032,7 @@ public final class MainActivity extends Activity {
 
         String selected;
         if (next.equals("live") || next.equals("ipv6")) selected = "live";
+        else if (next.equals("library")) selected = "library";
         else if (next.equals("search")) selected = "search";
         else if (next.equals("catalog:movie")) selected = "movie";
         else if (next.equals("catalog:tv")) selected = Ui.tv(this) ? "tv" : "movie";
@@ -1969,30 +2467,28 @@ public final class MainActivity extends Activity {
     }
 
     private void open(Catalog.Item item) {
-        // 直播频道没有详情/选集页，直接进入播放
+        // 直播频道直接进入全屏 Infuse 播放器
         if (item.live) {
+            stopLivePreview(true);
             if (!item.url.isEmpty() && (page.equals("live") || page.equals("ipv6"))) { play(new ArrayList<>(shown), Math.max(0, shown.indexOf(item))); return; }
             if (!item.url.isEmpty()) { play(Collections.singletonList(item), 0); return; }
         }
-        // 点播影片（含首页/最近观看/我的收藏）：只要有片源，统一进入紧凑详情页
-        // 首屏默认聚焦「继续观看 · 第N集 MM:SS」，按一次确定即续播，返回也自然留在详情页
-        if (!item.source.isEmpty()) {
-            List<Catalog.Item> choices = grouped.get(Catalog.titleKey(Catalog.seriesTitle(item)));
-            if (item.url.isEmpty()) {
-                detail(item, choices, "", "");
-            } else {
-                Catalog.Item seriesItem = Catalog.Item.from(item.json());
-                seriesItem.title = Catalog.seriesTitle(item);
-                seriesItem.url = "";
-                detail(seriesItem, choices, item.url, Catalog.episodeTitle(item));
-            }
+        // Emby / 个人网盘影片或剧集：直接进详情页（含 4K/杜比视界直连流）
+        if (item.source.startsWith("emby:") || item.source.startsWith("cloud:")) {
+            detail(item, null, item.url, "");
             return;
         }
-        if (!item.url.isEmpty()) {
-            play(Collections.singletonList(item), 0);
-            return;
+        // 点播影片（含首页/电影/剧集豆瓣推荐、最近观看、我的收藏）：
+        // 全部直达影片详情页（若无 source 则由详情页内部自动并发聚合片源，绝不绕道跳搜索页！）
+        List<Catalog.Item> choices = grouped.get(Catalog.titleKey(Catalog.seriesTitle(item)));
+        if (item.url.isEmpty()) {
+            detail(item, choices, "", "");
+        } else {
+            Catalog.Item seriesItem = Catalog.Item.from(item.json());
+            seriesItem.title = Catalog.seriesTitle(item);
+            seriesItem.url = "";
+            detail(seriesItem, choices, item.url, Catalog.episodeTitle(item));
         }
-        namedSearch(Catalog.seriesTitle(item));
     }
 
     private void detail(Catalog.Item item, List<Catalog.Item> choices) {
@@ -2487,8 +2983,8 @@ public final class MainActivity extends Activity {
     }
 
     private void restorePage(Bundle saved) {
-        if (saved == null) { home(); return; }
-        String next = saved.getString("page", "home");
+        if (saved == null) { live(); return; }
+        String next = saved.getString("page", "live");
         String term = saved.getString("query", "");
         if (next.equals("search") || next.equals("vod")) {
             search();
@@ -2496,7 +2992,8 @@ public final class MainActivity extends Activity {
         } else if (next.equals("live") || next.equals("ipv6")) {
             ipv6Category = saved.getString("ipv6Category", Ipv6LiveManager.CAT_ALL);
             live();
-        } else if (next.equals("sources")) sources();
+        } else if (next.equals("library")) library();
+        else if (next.equals("sources")) sources();
         else if (next.equals("my")) mine();
         else if (next.equals("history") || next.equals("favorites")) saved(next);
         else if (next.startsWith("catalog")) browsePrimary(
@@ -2539,11 +3036,17 @@ public final class MainActivity extends Activity {
             }
         }
         if (!backStack.isEmpty()) { String target = backStack.pop(); goTo(target); return; }
-        if (!page.equals("home")) { goTo("home"); return; }
+        if (!page.equals("live")) { goTo("live"); return; }
         UiDialog.confirm(this, "退出 BestBox？", "退出后将停止当前浏览，所有收藏与续播进度已保存在本地。", "继续浏览", "退出应用", this::finish, false);
     }
 
+    @Override protected void onPause() {
+        stopLivePreview(true);
+        super.onPause();
+    }
+
     @Override protected void onDestroy() {
+        stopLivePreview(false);
         ipv6SyncCancelled.set(true);
         ipv6SyncExecutor.shutdownNow();
         clockHandler.removeCallbacks(clockTick);
@@ -2558,8 +3061,8 @@ public final class MainActivity extends Activity {
         if (!hasFocus || !Ui.tv(this) || focusInitialized) return;
         focusInitialized = true;
         getWindow().getDecorView().postDelayed(() -> {
-            View home = navigation.get("home");
-            if (home != null && getCurrentFocus() == null) home.requestFocus();
+            View first = navigation.get("live");
+            if (first != null && getCurrentFocus() == null) first.requestFocus();
         }, 180);
     }
 }

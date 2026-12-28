@@ -14,12 +14,17 @@ import android.widget.*;
 import androidx.media3.common.*;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
+import androidx.media3.exoplayer.upstream.DefaultAllocator;
 import androidx.media3.ui.AspectRatioFrameLayout;
+import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.PlayerView;
+import androidx.media3.ui.SubtitleView;
 import org.json.*;
 import java.io.File;
 import java.util.*;
@@ -67,14 +72,15 @@ public final class PlayerActivity extends Activity {
 
     private FrameLayout root;
     private LinearLayout titleBar, panel, metaPillRow;
-    private TextView title, wallClock, status, osd, clock, failoverBanner;
-    private TextView livePill, ipv6Pill, routePill, qualityPill;
+    private TextView title, wallClock, status, osd, clock, failoverBanner, focusCaption;
+    private TextView livePill, ipv6Pill, routePill, qualityPill, hdrPill, codecPill, audioPill;
     private SeekBar seek;
-    private Button playButton, prevButton, nextButton, listButton, routeButton, speedButton, favButton;
+    private Button playButton, prevButton, nextButton, rewindBtn, forwardBtn, listButton, audioButton, subtitleButton, routeButton, settingsButton, speedButton, favButton;
     private Button retryButton, lineButton, titleBack, fullscreenButton;
     private LinearLayout tvProgRow, tvButtonRow, liveBadgeRow;
-    private TextView liveBadgeText, tvTip;
+    private TextView liveBadgeText, tvTip, remainClock;
     private final List<Button> tvButtons = new ArrayList<>();
+    private String detectedTechInfo = "";
 
     private long durationMs;
     private long resume;
@@ -161,13 +167,20 @@ public final class PlayerActivity extends Activity {
         video.setBackgroundColor(Color.BLACK);
         video.setFocusable(false);
         video.setOnTouchListener(this::onVideoTouch);
+        // Infuse 风格极简白色阴影字幕（去黑底框）
+        SubtitleView subView = video.getSubtitleView();
+        if (subView != null) {
+            subView.setStyle(new CaptionStyleCompat(
+                    0xFFFFFFFF, Color.TRANSPARENT, Color.TRANSPARENT,
+                    CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xCC000000, Typeface.DEFAULT_BOLD));
+        }
         root.addView(video, new FrameLayout.LayoutParams(-1, -1));
 
         // 中央 OSD 胶囊（快进快退 / 音量 / 播放位置预览）
         osd = Ui.text(this, "", 16);
         osd.setTypeface(null, Typeface.BOLD);
         osd.setGravity(Gravity.CENTER);
-        osd.setBackground(Ui.rounded(this, 0xE6141A26, Ui.LINE, 1, 999));
+        osd.setBackground(Ui.glassRect(this, 0xD8141822, 0xCC0C0F18, 0x3CFFFFFF, 1, 999));
         osd.setPadding(Ui.dp(this, 24), Ui.dp(this, 10), Ui.dp(this, 24), Ui.dp(this, 10));
         osd.setTextColor(0xFFF8FAFC);
         osd.setVisibility(View.GONE);
@@ -176,30 +189,26 @@ public final class PlayerActivity extends Activity {
         // 顶部居中自动切源通知胶囊
         failoverBanner = Ui.label(this, "", 13, 0xFFF1F3F4);
         failoverBanner.setTypeface(null, Typeface.BOLD);
-        failoverBanner.setBackground(Ui.rounded(this, 0xE6182235, Ui.ACCENT_LIGHT, 1, 999));
+        failoverBanner.setBackground(Ui.glassRect(this, 0xD8182235, 0xCC101624, Ui.ACCENT_LIGHT, 1, 999));
         failoverBanner.setPadding(Ui.dp(this, 20), Ui.dp(this, 9), Ui.dp(this, 20), Ui.dp(this, 9));
         failoverBanner.setVisibility(View.GONE);
         FrameLayout.LayoutParams fbLp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         fbLp.topMargin = Ui.dp(this, Ui.tv(this) ? 24 : 16);
         root.addView(failoverBanner, fbLp);
 
-        // 中央 Material 3 四色缓冲浮层
+        // 中央极简纯白缓冲浮层
         bufferView = buildBufferView();
         root.addView(bufferView, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         bufferView.setVisibility(View.GONE);
 
-        // 顶栏：Apple TV+ 悬浮毛玻璃顶部信息栏
+        // 顶栏：Infuse 极简影院渐变顶栏（无厚重外框，全屏呼吸感）
         titleBar = buildTitleBar();
-        FrameLayout.LayoutParams topLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
-        if (Ui.tv(this)) topLp.setMargins(Ui.dp(this, 36), Ui.dp(this, 22), Ui.dp(this, 36), 0);
-        root.addView(titleBar, topLp);
+        root.addView(titleBar, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
         titleBar.setVisibility(View.GONE);
 
-        // 底栏：Apple TV+ 悬浮毛玻璃控制坞
+        // 底栏：Infuse 极简影院时间轴 + 圆形磨砂玻璃图标栏
         panel = buildPanel();
-        FrameLayout.LayoutParams panelLp = new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM);
-        if (Ui.tv(this)) panelLp.setMargins(Ui.dp(this, 36), 0, Ui.dp(this, 36), Ui.dp(this, 24));
-        root.addView(panel, panelLp);
+        root.addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         panel.setVisibility(View.GONE);
     }
 
@@ -230,53 +239,60 @@ public final class PlayerActivity extends Activity {
         return box;
     }
 
-    // ================= Apple TV+ 悬浮毛玻璃顶栏 =================
+    // ================= Infuse 极简影院顶栏（无厚重圆角盒，柔光渐变直浮画面上方） =================
 
     private LinearLayout buildTitleBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        GradientDrawable grad = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xCC000000, 0x66000000, 0x00000000});
+        bar.setBackground(grad);
         if (Ui.tv(this)) {
-            bar.setBackground(Ui.glassRect(this, 0xCC1A2030, 0xB810141F, 0x38FFFFFF, 1, 22));
-            bar.setPadding(Ui.dp(this, 18), Ui.dp(this, 14), Ui.dp(this, 22), Ui.dp(this, 14));
+            bar.setPadding(Ui.dp(this, 44), Ui.dp(this, 26), Ui.dp(this, 44), Ui.dp(this, 38));
         } else {
-            GradientDrawable grad = new GradientDrawable(
-                    GradientDrawable.Orientation.TOP_BOTTOM,
-                    new int[]{0xD8080B10, 0x66080B10, 0x00080B10});
-            bar.setBackground(grad);
-            bar.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 18));
+            bar.setPadding(Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 14), Ui.dp(this, 22));
         }
 
-        titleBack = circleIcon("back", "退出播放", this::exitPlayback, Ui.tv(this) ? 44 : 40);
+        titleBack = infuseCircle("back", "退出播放", this::exitPlayback, Ui.tv(this) ? 42 : 38, false);
         bar.addView(titleBack);
 
         LinearLayout info = Ui.column(this);
-        title = Ui.label(this, "", Ui.tv(this) ? 20 : 17, 0xFFF8FAFC);
+        title = Ui.label(this, "", Ui.tv(this) ? 23 : 17, 0xFFFFFFFF);
         title.setTypeface(null, Typeface.BOLD);
         title.setSingleLine(true);
         title.setEllipsize(TextUtils.TruncateAt.END);
+        title.setShadowLayer(6f, 0f, 2f, 0x99000000);
         info.addView(title);
 
         metaPillRow = Ui.row(this);
-        metaPillRow.setPadding(0, Ui.dp(this, 5), 0, 0);
+        metaPillRow.setPadding(0, Ui.dp(this, 6), 0, 0);
 
         livePill = makeMetaChip("● LIVE", 0xFFFFFFFF, Ui.GOOGLE_RED);
-        ipv6Pill = makeMetaChip("IPv4 HD", 0xFF7CE8A0, 0x3330D158);
-        routePill = makeMetaChip("", 0xFFF5F5F7, 0x2EFFFFFF);
-        qualityPill = makeMetaChip("", 0xFFF5F5F7, 0x380A84FF);
+        ipv6Pill = makeMetaChip("IPv4 HD", 0xFF7CE8A0, 0x4030D158);
+        qualityPill = makeMetaChip("", 0xFFFFFFFF, 0x44FFFFFF);
+        hdrPill = makeMetaChip("", 0xFFFFFFFF, 0xCC7B2CBF); // Dolby Vision / HDR10 标志色
+        codecPill = makeMetaChip("", 0xE6F5F5F7, 0x2EFFFFFF);
+        audioPill = makeMetaChip("", 0xE6F5F5F7, 0x2EFFFFFF);
+        routePill = makeMetaChip("", 0xD9F5F5F7, 0x28FFFFFF);
         metaPillRow.addView(livePill);
         metaPillRow.addView(ipv6Pill);
-        metaPillRow.addView(routePill);
         metaPillRow.addView(qualityPill);
+        metaPillRow.addView(hdrPill);
+        metaPillRow.addView(codecPill);
+        metaPillRow.addView(audioPill);
+        metaPillRow.addView(routePill);
         info.addView(metaPillRow);
 
         LinearLayout.LayoutParams infoLp = new LinearLayout.LayoutParams(0, -2, 1);
-        infoLp.setMargins(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+        infoLp.setMargins(Ui.dp(this, 18), 0, Ui.dp(this, 18), 0);
         bar.addView(info, infoLp);
 
         if (Ui.tv(this)) {
-            wallClock = Ui.label(this, nowTime(), 18, 0xE6F1F3F4);
+            wallClock = Ui.label(this, nowTime(), 16, 0xE6FFFFFF);
             wallClock.setTypeface(null, Typeface.BOLD);
+            wallClock.setShadowLayer(4f, 0f, 1f, 0x99000000);
             bar.addView(wallClock);
         }
         return bar;
@@ -299,24 +315,23 @@ public final class PlayerActivity extends Activity {
         return new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
     }
 
-    // ================= Apple TV+ 悬浮毛玻璃控制坞 =================
+    // ================= Infuse 极简影院底栏（柔光渐变 + 纤细纯白时间轴 + 轻盈圆形玻璃按钮） =================
 
     private LinearLayout buildPanel() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
+        GradientDrawable grad = new GradientDrawable(
+                GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xDB000000, 0x8A000000, 0x00000000});
+        box.setBackground(grad);
         if (Ui.tv(this)) {
-            box.setBackground(Ui.glassRect(this, 0xCC1A2030, 0xC00F131E, 0x3CFFFFFF, 1, 26));
-            box.setPadding(Ui.dp(this, 26), Ui.dp(this, 18), Ui.dp(this, 26), Ui.dp(this, 16));
+            box.setPadding(Ui.dp(this, 48), Ui.dp(this, 42), Ui.dp(this, 48), Ui.dp(this, 24));
         } else {
-            GradientDrawable grad = new GradientDrawable(
-                    GradientDrawable.Orientation.BOTTOM_TOP,
-                    new int[]{0xEB080B10, 0xBC080B10, 0x00080B10});
-            box.setBackground(grad);
             box.setPadding(Ui.dp(this, 14), Ui.dp(this, 22), Ui.dp(this, 14), Ui.dp(this, 14));
         }
 
         status = Ui.label(this, "", 13, 0xFFF5F5F7);
-        status.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 10));
+        status.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 8));
         status.setVisibility(View.GONE);
         box.addView(status);
 
@@ -390,87 +405,107 @@ public final class PlayerActivity extends Activity {
     }
 
     private void buildTvPanel(LinearLayout box) {
-        // 直播信息条（替代无意义进度条）
+        // 直播状态细条（Infuse 风格红点 + 频道信息）
         liveBadgeRow = new LinearLayout(this);
         liveBadgeRow.setOrientation(LinearLayout.HORIZONTAL);
         liveBadgeRow.setGravity(Gravity.CENTER_VERTICAL);
-        liveBadgeRow.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 12));
+        liveBadgeRow.setPadding(Ui.dp(this, 4), 0, 0, Ui.dp(this, 14));
 
-        TextView dot = Ui.label(this, "● LIVE", 12, 0xFFFFFFFF);
+        TextView dot = Ui.label(this, "● LIVE", 11, 0xFFFFFFFF);
         dot.setTypeface(null, Typeface.BOLD);
         dot.setBackground(Ui.rounded(this, Ui.GOOGLE_RED, 0, 0, 999));
-        dot.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 4));
+        dot.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
         liveBadgeRow.addView(dot);
 
-        liveBadgeText = Ui.label(this, "", 14, 0xE6F1F3F4);
+        liveBadgeText = Ui.label(this, "", 14, 0xE6FFFFFF);
         liveBadgeText.setPadding(Ui.dp(this, 12), 0, 0, 0);
+        liveBadgeText.setShadowLayer(4f, 0f, 1f, 0x88000000);
         liveBadgeRow.addView(liveBadgeText);
         liveBadgeRow.setVisibility(View.GONE);
         box.addView(liveBadgeRow);
 
-        // 点播进度条行（Google TV 风格圆润进条 + 聚焦亮白圆点）
-        LinearLayout prog = new LinearLayout(this);
-        prog.setOrientation(LinearLayout.HORIZONTAL);
-        prog.setGravity(Gravity.CENTER_VERTICAL);
-        tvProgRow = prog;
-
-        clock = Ui.label(this, "00:00", 14, 0xFFF8FAFC);
-        clock.setTypeface(null, Typeface.BOLD);
-        LinearLayout.LayoutParams clockLp = new LinearLayout.LayoutParams(-2, -2);
-        clockLp.setMargins(0, 0, Ui.dp(this, 14), 0);
-        prog.addView(clock, clockLp);
+        // Infuse 标志性全宽纤细纯白进度条 + 下方左右时间戳（左侧已播 / 右侧剩余）
+        LinearLayout progWrap = Ui.column(this);
+        tvProgRow = progWrap;
 
         seek = new SeekBar(this);
         seek.setMax(10000);
         seek.setProgressDrawable(progressDrawable());
         seek.setThumb(thumbDrawable(false));
         seek.setKeyProgressIncrement(100);
+        seek.setPadding(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
-            @Override public void onProgressChanged(SeekBar sb, int value, boolean fromUser) { if (fromUser) clock.setText(fmt(toMs(value))); }
+            @Override public void onProgressChanged(SeekBar sb, int value, boolean fromUser) {
+                if (fromUser) {
+                    long p = toMs(value);
+                    clock.setText(fmt(p));
+                    if (remainClock != null && durationMs > 0) remainClock.setText("-" + fmt(Math.max(0, durationMs - p)));
+                }
+            }
             @Override public void onStartTrackingTouch(SeekBar sb) { dragging = true; }
             @Override public void onStopTrackingTouch(SeekBar sb) { dragging = false; if (player != null && durationMs > 0) player.seekTo(toMs(sb.getProgress())); }
         });
         Ui.focusable(seek, this);
         seek.setOnFocusChangeListener((v, focused) -> {
             try { ((SeekBar) v).setThumb(thumbDrawable(focused)); } catch (Throwable ignore) {}
+            if (focused && focusCaption != null) focusCaption.setText("左右键快进 / 快退（长按加速）");
         });
-        prog.addView(seek, new LinearLayout.LayoutParams(0, Ui.dp(this, 36), 1));
+        progWrap.addView(seek, new LinearLayout.LayoutParams(-1, Ui.dp(this, 26)));
 
-        TextView total = Ui.label(this, "00:00", 14, 0xB3E8EAED);
-        total.setTag("total");
-        LinearLayout.LayoutParams totalLp = new LinearLayout.LayoutParams(-2, -2);
-        totalLp.setMargins(Ui.dp(this, 14), 0, 0, 0);
-        prog.addView(total, totalLp);
-        box.addView(prog);
-        box.addView(Ui.gap(this, 10));
+        focusCaption = Ui.label(this, "", 12, 0xCCFFFFFF);
+        focusCaption.setTypeface(null, Typeface.BOLD);
+        focusCaption.setGravity(Gravity.CENTER);
+        focusCaption.setSingleLine(true);
+        focusCaption.setEllipsize(TextUtils.TruncateAt.END);
+        focusCaption.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
 
-        // Google TV 全圆角胶囊控制行
+        LinearLayout timeRow = Ui.row(this);
+        timeRow.setPadding(Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6), 0);
+        clock = Ui.label(this, "00:00", 13, 0xE6FFFFFF);
+        clock.setTypeface(null, Typeface.BOLD);
+        timeRow.addView(clock);
+        timeRow.addView(focusCaption, new LinearLayout.LayoutParams(0, -2, 1));
+        remainClock = Ui.label(this, "00:00", 13, 0xB3FFFFFF);
+        remainClock.setTag("total");
+        timeRow.addView(remainClock);
+        progWrap.addView(timeRow);
+        box.addView(progWrap);
+        box.addView(Ui.gap(this, 14));
+
+        // Infuse 轻盈圆形图标控制栏：左侧传输控制 + 弹性留白 + 右侧抽屉快捷圆键
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setClipChildren(false);
+        bar.setClipToPadding(false);
         tvButtonRow = bar;
 
-        prevButton = googlePill("prev", "上一集", false, () -> change(-1));
+        prevButton = infuseCircle("prev", "上一集", () -> change(-1), 44, false);
         bar.addView(prevButton);
-        playButton = googlePill("play", "播放", true, this::togglePlay);
+        rewindBtn = infuseCircle("rewind10", "快退 10 秒", () -> seekBy(-10000), 44, false);
+        bar.addView(rewindBtn);
+        playButton = infuseCircle("play", "暂停 / 播放", this::togglePlay, 54, true);
         bar.addView(playButton);
-        nextButton = googlePill("next", "下一集", false, () -> change(1));
+        forwardBtn = infuseCircle("forward10", "快进 10 秒", () -> seekBy(10000), 44, false);
+        bar.addView(forwardBtn);
+        nextButton = infuseCircle("next", "下一集", () -> change(1), 44, false);
         bar.addView(nextButton);
         bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
 
-        listButton = googlePill("list", "选集", false, this::pickEpisode);
+        listButton = infuseCircle("list", "选集", this::pickEpisode, 44, false);
         bar.addView(listButton);
-        routeButton = googlePill("route", "线路", false, this::pickRoute);
+        audioButton = infuseCircle("audio", "音轨选择", this::pickAudioTrack, 44, false);
+        bar.addView(audioButton);
+        subtitleButton = infuseCircle("subtitle", "字幕设置", this::pickSubtitleTrack, 44, false);
+        bar.addView(subtitleButton);
+        routeButton = infuseCircle("route", "切换线路 / 片源", this::pickRoute, 44, false);
         bar.addView(routeButton);
-        speedButton = googlePill("speed", "1.0×", false, this::pickSpeed);
-        bar.addView(speedButton);
-        bar.addView(googlePill("aspect", "画面", false, this::pickRatio));
-        favButton = googlePill("star", "收藏", false, this::toggleFavorite);
-        bar.addView(favButton);
+        settingsButton = infuseCircle("settings", "播放设置（倍速 / 画面 / 收藏）", this::openInfuseSettings, 44, false);
+        bar.addView(settingsButton);
         addErrorActions(bar);
         box.addView(bar);
 
-        tvTip = Ui.label(this, "← → 快进快退（长按加速） ·  确定 暂停/播放  ·  菜单 选集  ·  返回 直接退出播放", 11, 0x8CE8EAED);
+        tvTip = Ui.label(this, "", 11, 0x80FFFFFF);
         tvTip.setPadding(Ui.dp(this, 6), Ui.dp(this, 10), 0, 0);
         box.addView(tvTip);
 
@@ -479,6 +514,43 @@ public final class PlayerActivity extends Activity {
             View child = bar.getChildAt(n);
             if (child instanceof Button) tvButtons.add((Button) child);
         }
+    }
+
+    /** Infuse 风格极简圆形玻璃图标按钮：无臃肿文字块，聚焦跃升纯净亮白圆 + 动态底栏提示文字。 */
+    private Button infuseCircle(String key, String tipLabel, Runnable run, int sizeDp, boolean hero) {
+        Button b = new Button(this);
+        b.setAllCaps(false);
+        b.setText("");
+        b.setMinWidth(Ui.dp(this, sizeDp));
+        b.setMinHeight(Ui.dp(this, sizeDp));
+        b.setPadding(Ui.dp(this, hero ? 14 : 11), 0, Ui.dp(this, hero ? 14 : 11), 0);
+        int iconDp = hero ? 24 : 20;
+        final NavIcon icon = new NavIcon(key, Ui.dp(this, iconDp), 0xFFF5F5F7);
+        icon.setBounds(0, 0, Ui.dp(this, iconDp), Ui.dp(this, iconDp));
+        b.setCompoundDrawables(icon, null, null, null);
+        b.setGravity(Gravity.CENTER);
+        b.setTag(icon);
+        StateListDrawable bg = new StateListDrawable();
+        bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
+        bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, 0xFFD8DEE9, 0, 0, 999));
+        bg.addState(new int[]{}, Ui.glassRect(this, hero ? 0x3DFFFFFF : 0x24FFFFFF, hero ? 0x24FFFFFF : 0x12FFFFFF, hero ? 0x55FFFFFF : 0x30FFFFFF, 1, 999));
+        b.setBackground(bg);
+        b.setContentDescription(tipLabel);
+        Ui.focusable(b, this);
+        b.setOnClickListener(v -> run.run());
+        b.setOnFocusChangeListener((v, focused) -> {
+            Object tag = v.getTag();
+            if (tag instanceof NavIcon) ((NavIcon) tag).setColor(focused ? 0xFF0A0C12 : 0xFFF5F5F7);
+            if (focused && focusCaption != null && v.getContentDescription() != null) {
+                focusCaption.setText(v.getContentDescription().toString());
+            }
+            if (Ui.tv(this)) Ui.scale(v, focused ? 1.09f : 1f);
+        });
+        if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, sizeDp), Ui.dp(this, sizeDp));
+        lp.setMargins(Ui.dp(this, 5), Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 2));
+        b.setLayoutParams(lp);
+        return b;
     }
 
     /** Apple TV+ 液态玻璃胶囊按钮：常态磨砂玻璃半透 + 1dp 高光边，聚焦统一反转为纯净亮白配深炭黑字。 */
@@ -581,7 +653,27 @@ public final class PlayerActivity extends Activity {
 
     private ExoPlayer ensurePlayer() {
         if (player != null) return player;
-        player = new ExoPlayer.Builder(this, new DefaultRenderersFactory(this).setEnableDecoderFallback(true)).build();
+        // 4K / 杜比视界高码率缓冲与硬件直通渲染配置
+        DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+                .setEnableDecoderFallback(true);
+        DefaultTrackSelector trackSelector = new DefaultTrackSelector(this);
+        trackSelector.setParameters(trackSelector.buildUponParameters()
+                .setAllowVideoMixedMimeTypeAdaptiveness(true)
+                .setAllowVideoNonSeamlessAdaptiveness(true)
+                .setPreferredAudioLanguage("zh")
+                .setPreferredTextLanguage("zh")
+                .setTunnelingEnabled(Ui.tv(this)));
+        DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
+                .setAllocator(new DefaultAllocator(true, 64 * 1024))
+                .setBufferDurationsMs(20000, 60000, 2000, 4500)
+                .setTargetBufferBytes(96 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build();
+        player = new ExoPlayer.Builder(this, renderers)
+                .setTrackSelector(trackSelector)
+                .setLoadControl(loadControl)
+                .build();
         player.setAudioAttributes(
                 new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
                 true);
@@ -608,14 +700,18 @@ public final class PlayerActivity extends Activity {
                 if (!exiting) syncPlayIcon(playing);
             }
 
+            @Override public void onTracksChanged(Tracks tracks) {
+                if (!exiting) inspectMediaTracks(tracks);
+            }
+
             @Override public void onVideoSizeChanged(VideoSize size) {
                 if (exiting || qualityPill == null) return;
                 int h = size.height;
                 if (h <= 0) return;
                 String tag;
-                if (h >= 2000) tag = "4K UHD";
-                else if (h >= 1000) tag = "1080P HD";
-                else if (h >= 700) tag = "720P HD";
+                if (h >= 2000) tag = "4K";
+                else if (h >= 1000) tag = "1080P";
+                else if (h >= 700) tag = "720P";
                 else tag = h + "P";
                 qualityPill.setText(tag);
                 qualityPill.setVisibility(View.VISIBLE);
@@ -662,14 +758,16 @@ public final class PlayerActivity extends Activity {
 
     private void syncPlayIcon(boolean playing) {
         if (playButton == null) return;
-        int sz = Ui.dp(this, Ui.tv(this) ? 18 : 20);
-        int col = (Ui.tv(this) && playButton.isFocused()) ? 0xFF0E1117 : 0xFFF1F3F4;
+        int sz = Ui.dp(this, Ui.tv(this) ? 24 : 20);
+        int col = (Ui.tv(this) && playButton.isFocused()) ? 0xFF0A0C12 : 0xFFF5F5F7;
         NavIcon icon = new NavIcon(playing ? "pause" : "play", sz, col);
         icon.setBounds(0, 0, sz, sz);
         playButton.setTag(icon);
         playButton.setCompoundDrawables(icon, null, null, null);
-        if (Ui.tv(this)) playButton.setText(playing ? "暂停" : "播放");
-        playButton.setContentDescription(playing ? "暂停" : "播放");
+        playButton.setContentDescription(playing ? "暂停播放" : "继续播放");
+        if (Ui.tv(this) && playButton.isFocused() && focusCaption != null) {
+            focusCaption.setText(playing ? "暂停播放" : "继续播放");
+        }
     }
 
     private void manualRetry() {
@@ -705,6 +803,10 @@ public final class PlayerActivity extends Activity {
         if (livePill != null) livePill.setVisibility(item.live ? View.VISIBLE : View.GONE);
         if (ipv6Pill != null) ipv6Pill.setVisibility(item.live ? View.VISIBLE : View.GONE);
         if (qualityPill != null) qualityPill.setVisibility(View.GONE);
+        if (hdrPill != null) hdrPill.setVisibility(View.GONE);
+        if (codecPill != null) codecPill.setVisibility(View.GONE);
+        if (audioPill != null) audioPill.setVisibility(View.GONE);
+        detectedTechInfo = "";
         if (routePill != null) {
             String rText;
             if (currentRoutes.size() > 1) {
@@ -720,15 +822,18 @@ public final class PlayerActivity extends Activity {
         if (wallClock != null) wallClock.setText(nowTime());
 
         if (Ui.tv(this)) {
-            if (prevButton != null) prevButton.setText(item.live ? "上一台" : "上一集");
-            if (nextButton != null) nextButton.setText(item.live ? "下一台" : "下一集");
-            if (listButton != null) listButton.setText(item.live ? "频道列表" : "选集");
+            if (prevButton != null) prevButton.setContentDescription(item.live ? "上一台" : "上一集");
+            if (nextButton != null) nextButton.setContentDescription(item.live ? "下一台" : "下一集");
+            if (rewindBtn != null) rewindBtn.setVisibility(item.live ? View.GONE : View.VISIBLE);
+            if (forwardBtn != null) forwardBtn.setVisibility(item.live ? View.GONE : View.VISIBLE);
+            if (audioButton != null) audioButton.setVisibility(item.live ? View.GONE : View.VISIBLE);
+            if (subtitleButton != null) subtitleButton.setVisibility(item.live ? View.GONE : View.VISIBLE);
+            if (listButton != null) listButton.setContentDescription(item.live ? "频道列表" : "选集列表");
             if (routeButton != null) {
-                routeButton.setText(currentRoutes.size() > 1
-                        ? ("线路 " + (currentRouteIndex + 1) + "/" + currentRoutes.size())
-                        : (item.live ? "换线路" : "换源"));
+                routeButton.setContentDescription(currentRoutes.size() > 1
+                        ? ("切换线路 (" + (currentRouteIndex + 1) + "/" + currentRoutes.size() + ")")
+                        : (item.live ? "切换线路" : "切换片源"));
             }
-            if (speedButton != null) speedButton.setVisibility(item.live ? View.GONE : View.VISIBLE);
             if (tvProgRow != null) tvProgRow.setVisibility(item.live ? View.GONE : View.VISIBLE);
             if (liveBadgeRow != null) {
                 liveBadgeRow.setVisibility(item.live ? View.VISIBLE : View.GONE);
@@ -740,8 +845,8 @@ public final class PlayerActivity extends Activity {
             }
             if (tvTip != null) {
                 tvTip.setText(item.live
-                        ? "↑ ↓ 切换频道  ·  确定 暂停/播放  ·  菜单 频道列表  ·  返回 直接退出播放"
-                        : "← → 快进快退（长按加速）  ·  确定 暂停/播放  ·  菜单 选集  ·  返回 直接退出播放");
+                        ? "↑ ↓ 换台  ·  确定 呼出控制  ·  菜单 频道列表  ·  返回 直接退出"
+                        : "← → 快进快退  ·  确定 暂停/播放  ·  菜单 选集  ·  返回 直接退出");
             }
             syncFavButton();
         }
@@ -1114,14 +1219,29 @@ public final class PlayerActivity extends Activity {
     }
 
     private void refreshProgress() {
-        if (wallClock != null) wallClock.setText(nowTime());
-        if (player == null) return;
+        if (player == null) {
+            if (wallClock != null) wallClock.setText(nowTime());
+            return;
+        }
         long d = player.getDuration(), p = player.getCurrentPosition();
         durationMs = d > 0 ? d : 0;
+        if (wallClock != null) {
+            if (!live() && d > 0 && d > p) {
+                long endMs = System.currentTimeMillis() + (d - p);
+                String endStr = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(endMs));
+                wallClock.setText(nowTime() + "  ·  " + endStr + " 结束");
+            } else {
+                wallClock.setText(nowTime());
+            }
+        }
         if (!dragging && holdDir == 0 && seek != null && clock != null) {
             seek.setProgress(d > 0 ? (int) Math.max(0, Math.min(10000L, p * 10000L / d)) : 0);
             clock.setText(fmt(p));
-            setTotal(d);
+            if (remainClock != null && Ui.tv(this)) {
+                remainClock.setText(d > 0 ? ("-" + fmt(Math.max(0, d - p))) : "00:00");
+            } else {
+                setTotal(d);
+            }
         }
     }
 
@@ -1413,6 +1533,150 @@ public final class PlayerActivity extends Activity {
                     triggerAutoFailover("手动切源");
                 }
             }
+        });
+    }
+
+    /** 实时识别正在播放的 4K / Dolby Vision / HDR10 / HLG / HEVC / Atmos 技术参数并点亮 Infuse 顶栏徽标。 */
+    private void inspectMediaTracks(Tracks tracks) {
+        if (tracks == null) return;
+        String hdr = "", codec = "", audio = "";
+        int width = 0, height = 0;
+        for (Tracks.Group g : tracks.getGroups()) {
+            if (!g.isSelected()) continue;
+            for (int i = 0; i < g.length; i++) {
+                if (!g.isTrackSelected(i)) continue;
+                Format f = g.getTrackFormat(i);
+                if (g.getType() == C.TRACK_TYPE_VIDEO) {
+                    width = f.width;
+                    height = f.height;
+                    String mime = f.sampleMimeType == null ? "" : f.sampleMimeType.toLowerCase(Locale.ROOT);
+                    String codecs = f.codecs == null ? "" : f.codecs.toLowerCase(Locale.ROOT);
+                    if (MimeTypes.VIDEO_DOLBY_VISION.equals(mime) || codecs.startsWith("dvhe") || codecs.startsWith("dvh1")) {
+                        hdr = "Dolby Vision";
+                    } else if (f.colorInfo != null) {
+                        if (f.colorInfo.colorTransfer == C.COLOR_TRANSFER_ST2084) hdr = "HDR10";
+                        else if (f.colorInfo.colorTransfer == C.COLOR_TRANSFER_HLG) hdr = "HLG";
+                    }
+                    if (MimeTypes.VIDEO_H265.equals(mime) || codecs.startsWith("hev") || codecs.startsWith("hvc")) codec = "HEVC";
+                    else if (MimeTypes.VIDEO_AV1.equals(mime)) codec = "AV1";
+                    else if (MimeTypes.VIDEO_H264.equals(mime)) codec = "H.264";
+                } else if (g.getType() == C.TRACK_TYPE_AUDIO) {
+                    String mime = f.sampleMimeType == null ? "" : f.sampleMimeType.toLowerCase(Locale.ROOT);
+                    if (MimeTypes.AUDIO_E_AC3_JOC.equals(mime)) audio = "Dolby Atmos";
+                    else if (MimeTypes.AUDIO_TRUEHD.equals(mime)) audio = "TrueHD";
+                    else if (MimeTypes.AUDIO_E_AC3.equals(mime) || MimeTypes.AUDIO_AC3.equals(mime)) audio = "Dolby Digital";
+                    else if (f.channelCount >= 6) audio = "5.1";
+                }
+            }
+        }
+        if (hdrPill != null) {
+            if (!hdr.isEmpty()) {
+                hdrPill.setText(hdr);
+                hdrPill.setBackground(Ui.rounded(this, "Dolby Vision".equals(hdr) ? 0xCC7B2CBF : 0xCC0A84FF, 0, 0, 999));
+                hdrPill.setVisibility(View.VISIBLE);
+            } else {
+                hdrPill.setVisibility(View.GONE);
+            }
+        }
+        if (codecPill != null) {
+            codecPill.setText(codec);
+            codecPill.setVisibility(codec.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        if (audioPill != null) {
+            audioPill.setText(audio);
+            audioPill.setVisibility(audio.isEmpty() ? View.GONE : View.VISIBLE);
+        }
+        StringBuilder sb = new StringBuilder();
+        if (width > 0 && height > 0) sb.append(width).append("×").append(height);
+        if (!hdr.isEmpty()) sb.append(" · ").append(hdr);
+        if (!codec.isEmpty()) sb.append(" · ").append(codec);
+        if (!audio.isEmpty()) sb.append(" · ").append(audio);
+        detectedTechInfo = sb.toString();
+    }
+
+    /** Infuse 音轨切换器（读取 ExoPlayer 真实音轨列表并即时切换）。 */
+    private void pickAudioTrack() {
+        if (player == null) return;
+        List<String> labels = new ArrayList<>();
+        final List<TrackGroup> groups = new ArrayList<>();
+        final List<Integer> indices = new ArrayList<>();
+        int checked = 0;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
+            for (int i = 0; i < g.length; i++) {
+                Format f = g.getTrackFormat(i);
+                String lang = (f.language == null || f.language.isEmpty() || "und".equals(f.language)) ? "默认音轨" : f.language.toUpperCase(Locale.ROOT);
+                String lbl = (f.label != null && !f.label.isEmpty()) ? f.label : lang;
+                if (f.channelCount >= 6) lbl += " · 5.1";
+                if (g.isTrackSelected(i)) checked = labels.size();
+                labels.add(lbl);
+                groups.add(g.getMediaTrackGroup());
+                indices.add(i);
+            }
+        }
+        if (labels.isEmpty()) { Ui.toast(this, "当前影片只有默认音轨"); return; }
+        UiDialog.list(this, "选择音轨", labels.toArray(new String[0]), checked, n -> {
+            TrackSelectionParameters params = player.getTrackSelectionParameters().buildUpon()
+                    .setOverrideForType(new TrackSelectionOverride(groups.get(n), indices.get(n)))
+                    .build();
+            player.setTrackSelectionParameters(params);
+            Ui.toast(this, "已切换音轨：" + labels.get(n));
+        });
+    }
+
+    /** Infuse 字幕切换器（支持关闭字幕或切换内封/外挂字幕轨）。 */
+    private void pickSubtitleTrack() {
+        if (player == null) return;
+        List<String> labels = new ArrayList<>();
+        final List<TrackGroup> groups = new ArrayList<>();
+        final List<Integer> indices = new ArrayList<>();
+        labels.add("关闭字幕");
+        groups.add(null);
+        indices.add(-1);
+        int checked = 0;
+        for (Tracks.Group g : player.getCurrentTracks().getGroups()) {
+            if (g.getType() != C.TRACK_TYPE_TEXT) continue;
+            for (int i = 0; i < g.length; i++) {
+                Format f = g.getTrackFormat(i);
+                String lbl = (f.label != null && !f.label.isEmpty()) ? f.label
+                        : ((f.language == null || f.language.isEmpty() || "und".equals(f.language)) ? ("字幕轨 " + labels.size()) : f.language.toUpperCase(Locale.ROOT));
+                if (g.isTrackSelected(i)) checked = labels.size();
+                labels.add(lbl);
+                groups.add(g.getMediaTrackGroup());
+                indices.add(i);
+            }
+        }
+        if (labels.size() == 1) { Ui.toast(this, "当前片源未包含内封字幕"); return; }
+        UiDialog.list(this, "字幕设置", labels.toArray(new String[0]), checked, n -> {
+            TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
+            if (n == 0) {
+                b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+            } else {
+                b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                 .setOverrideForType(new TrackSelectionOverride(groups.get(n), indices.get(n)));
+            }
+            player.setTrackSelectionParameters(b.build());
+            Ui.toast(this, "字幕：" + labels.get(n));
+        });
+    }
+
+    /** Infuse 快捷设置面板（倍速 / 画面比例 / 收藏 / 实时媒体解码参数）。 */
+    private void openInfuseSettings() {
+        boolean faved = !items.isEmpty() && store.favorite(items.get(index));
+        List<String> opts = new ArrayList<>();
+        if (!live()) opts.add("播放速度  (" + playbackSpeed + "×)");
+        opts.add("画面比例（适应 / 填满 / 裁切）");
+        opts.add(faved ? "取消收藏" : "加入我的收藏");
+        if (!detectedTechInfo.isEmpty()) opts.add("当前流信息：" + detectedTechInfo);
+        UiDialog.list(this, "Infuse 播放设置", opts.toArray(new String[0]), -1, n -> {
+            int cur = n;
+            if (!live()) {
+                if (cur == 0) { pickSpeed(); return; }
+                cur--;
+            }
+            if (cur == 0) pickRatio();
+            else if (cur == 1) toggleFavorite();
+            else if (!detectedTechInfo.isEmpty()) Ui.toast(this, detectedTechInfo);
         });
     }
 

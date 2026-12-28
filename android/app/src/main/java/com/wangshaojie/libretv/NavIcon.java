@@ -187,6 +187,49 @@ final class NavIcon extends Drawable {
             canvas.drawLine(12f,4.5f,12f,14.5f,paint);
             canvas.drawLine(8.2f,10.8f,12f,14.5f,paint);canvas.drawLine(15.8f,10.8f,12f,14.5f,paint);
             Path tray=new Path();tray.moveTo(5f,15.5f);tray.lineTo(5f,19f);tray.lineTo(19f,19f);tray.lineTo(19f,15.5f);canvas.drawPath(tray,paint);
+        } else if(name.equals("library")||name.equals("cloud")){
+            // 媒体库 / 网盘云端图标
+            Path cloud=new Path();
+            cloud.moveTo(6.8f,18.2f);
+            cloud.lineTo(17.4f,18.2f);
+            cloud.arcTo(new RectF(14.2f,11.6f,20.6f,18.2f),90,-180,false);
+            cloud.arcTo(new RectF(8.2f,6.6f,16.8f,15.2f),-15,-145,false);
+            cloud.arcTo(new RectF(3.4f,10.6f,10.6f,18.2f),235,-145,false);
+            cloud.close();
+            canvas.drawPath(cloud,paint);
+        } else if(name.equals("audio")){
+            // 音轨 / 声波扬声器图标
+            Path spk=new Path();
+            spk.moveTo(4f,9.5f);spk.lineTo(8f,9.5f);spk.lineTo(12.5f,5.8f);spk.lineTo(12.5f,18.2f);spk.lineTo(8f,14.5f);spk.lineTo(4f,14.5f);spk.close();
+            canvas.drawPath(spk,paint);
+            canvas.drawArc(new RectF(13.5f,8.5f,17.5f,15.5f),-45,90,false,paint);
+            canvas.drawArc(new RectF(15.5f,6.2f,21f,17.8f),-48,96,false,paint);
+        } else if(name.equals("subtitle")){
+            // 字幕 CC 图标
+            canvas.drawRoundRect(3f,5.5f,21f,18.5f,2.6f,2.6f,paint);
+            canvas.drawLine(6.8f,11.2f,11.5f,11.2f,paint);
+            canvas.drawLine(13.5f,11.2f,17.2f,11.2f,paint);
+            canvas.drawLine(6.8f,14.6f,14.5f,14.6f,paint);
+            canvas.drawLine(16.2f,14.6f,17.4f,14.6f,paint);
+        } else if(name.equals("settings")){
+            // Infuse 齿轮设置图标
+            canvas.drawCircle(12f,12f,3.2f,paint);
+            for(int k=0;k<8;k++){
+                double rad=Math.toRadians(k*45);
+                float x1=12f+(float)Math.cos(rad)*5.8f, y1=12f+(float)Math.sin(rad)*5.8f;
+                float x2=12f+(float)Math.cos(rad)*8.6f, y2=12f+(float)Math.sin(rad)*8.6f;
+                canvas.drawLine(x1,y1,x2,y2,paint);
+            }
+        } else if(name.equals("rewind10")){
+            // 后退 10 秒（逆时针回绕弧）
+            canvas.drawArc(new RectF(4.5f,5f,19.5f,20f),-65,280,false,paint);
+            Path arr=new Path();arr.moveTo(8.5f,4.5f);arr.lineTo(4.2f,6.8f);arr.lineTo(7.8f,9.4f);
+            canvas.drawPath(arr,paint);
+        } else if(name.equals("forward10")){
+            // 前进 10 秒（顺时针前进弧）
+            canvas.drawArc(new RectF(4.5f,5f,19.5f,20f),-115,-280,false,paint);
+            Path arr=new Path();arr.moveTo(15.5f,4.5f);arr.lineTo(19.8f,6.8f);arr.lineTo(16.2f,9.4f);
+            canvas.drawPath(arr,paint);
         } else {
             // my / user
             canvas.drawCircle(12,7.5f,3.8f,paint);canvas.drawArc(4.5f,13.5f,19.5f,25.5f,180,180,false,paint);

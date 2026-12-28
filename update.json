@@ -1,17 +1,17 @@
 {
-  "versionCode": 52,
-  "versionName": "3.1.1-tv",
-  "tag": "v3.1.1",
-  "apkName": "BestBox-v3.1.1-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.1.1/BestBox-v3.1.1-tv.apk",
-  "sha256": "1c3ba34014488c3df281699cce2a80e49bee81a0da35ab3d6e4c0b9bf7d471a7",
-  "sizeBytes": 4318488,
+  "versionCode": 53,
+  "versionName": "3.2.0-tv",
+  "tag": "v3.2.0",
+  "apkName": "BestBox-v3.2.0-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.2.0/BestBox-v3.2.0-tv.apk",
+  "sha256": "1bfd5d175e7c97e65c315e0e8593cbc96bff4f7bb18342292355cd41b328d764",
+  "sizeBytes": 4348415,
   "publishedAt": "2026-12-28",
   "notes": [
-    "全新 Apple TV+ 液态毛玻璃质感界面（首页常驻玻璃精选 Hero 横幅、毛玻璃卡片与纯白磨砂聚焦胶囊）",
-    "全新 Disney+ 可展开毛玻璃侧边栏（左侧发光竖条指示器，聚焦自动展开图标+文字，进内容区自动收起）",
-    "全新极简扁平 BEST 字母应用图标与 16:9 电视横幅",
-    "精简合并为单个「电视台」栏目并全面切换为纯 IPv4 高清直播源（严格过滤 IPv6，启动自动测活去无效、优化台标显示）",
-    "升级 Apple TV+ 悬浮毛玻璃播放控制坞，保持单次返回即停播退出与超时自动切源，优化页面底部裁剪无遮挡"
+    "修复侧边栏聚焦时左右边线被裁切的问题，并将「电视台」选项卡置顶排在第一位",
+    "全新 IPTV6 风格 5 列电视台实时预览网格墙：一行 5 个 16:9 电视卡片，聚焦即在卡片内实时播放静音高清直播预览并保留截图缩略图",
+    "彻底修复首页/电影/剧集点击影片会跳搜索页的问题：现直达影片详情页并就地并发聚合全网多源，支持自动切源续播",
+    "全面重构为 Infuse 风格极简影院播放界面：去厚重方框、柔光渐变顶底栏、纤细纯白时间轴、轻盈圆形玻璃控制键、实时音轨与字幕切换",
+    "新增 Infuse 风格「媒体库」：支持挂载 Emby / Jellyfin、AList / OpenList 网盘（115/夸克/阿里云盘等）与标准 WebDAV / NAS，自动刮削海报墙与 4K / Dolby Vision / HDR10 / Atmos 参数并优化 4K 杜比视界直通缓冲引擎"
   ]
 }

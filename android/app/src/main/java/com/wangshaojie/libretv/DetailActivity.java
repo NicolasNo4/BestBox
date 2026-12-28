@@ -26,11 +26,11 @@ import java.util.concurrent.*;
  */
 @androidx.media3.common.util.UnstableApi
 public final class DetailActivity extends Activity {
-    private final ExecutorService worker = Executors.newFixedThreadPool(3);
+    private final ExecutorService worker = Executors.newFixedThreadPool(6);
     private final Handler clockHandler = new Handler(Looper.getMainLooper());
     private Catalog.Item item;
     private String hintEpisodeUrl = "", hintEpisodeTitle = "";
-    private LinearLayout body, episodeBox, episodesGrid, sourceRow, titleMetaRow, actionsRow;
+    private LinearLayout body, sourceBarSlot, episodeBox, episodesGrid, sourceRow, titleMetaRow, actionsRow;
     private TextView state, titleView, sourceLine, synopsisView, clockView;
     private ImageView posterView;
     private Button playBtn, favoriteBtn, summaryBtn;
@@ -43,6 +43,7 @@ public final class DetailActivity extends Activity {
     private List<Catalog.Item> selected = new ArrayList<>();
     private int resumeIndex = 0;
     private int generation = 0;
+    private int aggregateGeneration = 0;
     private String fullSummary = "";
     private int lastEpisodeLimit = 80;
 
@@ -78,8 +79,9 @@ public final class DetailActivity extends Activity {
         } catch (Exception ignored) {}
         active = match(item);
         if (active >= 0) item = choices.get(active);
+        boolean isPersonalLibrary = item.source.startsWith("emby:") || item.source.startsWith("cloud:");
         item.title = Catalog.seriesTitle(item);
-        item.url = "";
+        if (!isPersonalLibrary) item.url = "";
 
         LinearLayout root = Ui.column(this);
         Ui.inset(this, root);
@@ -105,6 +107,8 @@ public final class DetailActivity extends Activity {
         if (tv) clockTick.run();
 
         renderHero(item);
+        sourceBarSlot = Ui.column(this);
+        body.addView(sourceBarSlot, new LinearLayout.LayoutParams(-1, -2));
         if (choices.size() > 1) renderSources();
 
         // ---- 选集与线路主区域（无厚重外框，首屏直接可见） ----
@@ -337,6 +341,9 @@ public final class DetailActivity extends Activity {
     }
 
     private void renderSources() {
+        if (sourceBarSlot == null) return;
+        sourceBarSlot.removeAllViews();
+        if (choices.size() <= 1) return;
         LinearLayout bar = Ui.row(this);
         TextView lbl = Ui.label(this, "片源 (" + choices.size() + ")", 13, Ui.MUTED);
         lbl.setTypeface(null, Typeface.BOLD);
@@ -358,8 +365,8 @@ public final class DetailActivity extends Activity {
         hscroll.setHorizontalScrollBarEnabled(false);
         hscroll.addView(row);
         bar.addView(hscroll, new LinearLayout.LayoutParams(0, -2, 1));
-        body.addView(bar, new LinearLayout.LayoutParams(-1, -2));
-        body.addView(Ui.gap(this, 10));
+        sourceBarSlot.addView(bar, new LinearLayout.LayoutParams(-1, -2));
+        sourceBarSlot.addView(Ui.gap(this, 10));
     }
 
     private void select(int index) {
@@ -386,6 +393,18 @@ public final class DetailActivity extends Activity {
         if (playBtn != null) playBtn.setText("立即播放");
         state.setText("正在加载线路与剧集…");
         state.setTextColor(Ui.MUTED);
+
+        // 路径 A：Emby / 个人网盘媒体库条目（直接原画 4K / 杜比视界流）
+        if (target.source.startsWith("emby:") || target.source.startsWith("cloud:")) {
+            loadPersonalLibrary(token, target);
+            return;
+        }
+        // 路径 B：首页 / 电影 / 剧集点进来的豆瓣推荐条目（无 source）→ 详情页内直接并发聚合全网片源，绝不跳转搜索页！
+        if (target.source.isEmpty()) {
+            aggregateSourcesInPlace(++aggregateGeneration, target);
+            return;
+        }
+
         worker.execute(() -> {
             try {
                 String id = target.vodId;
@@ -478,6 +497,116 @@ public final class DetailActivity extends Activity {
                 });
             }
         });
+    }
+
+    /** 详情页内直接加载 Emby / 网盘原画剧集或电影（支持 4K / 杜比视界直连）。 */
+    private void loadPersonalLibrary(int token, Catalog.Item target) {
+        state.setText(target.source.startsWith("emby:") ? "正在连接 Emby 读取原画流…" : "正在读取网盘影片列表…");
+        worker.execute(() -> {
+            try {
+                List<Catalog.Item> eps;
+                if (target.source.startsWith("emby:")) {
+                    if ("series".equals(target.group) || target.url.isEmpty()) {
+                        eps = MediaLibraryManager.loadEmbyEpisodes(store, target.source.substring(5), target);
+                    } else {
+                        eps = Collections.singletonList(target);
+                    }
+                } else {
+                    eps = MediaLibraryManager.loadCloudEpisodes(store, target);
+                }
+                if (eps.isEmpty()) throw new IOException("未找到可播放的视频文件");
+                runOnUiThread(() -> {
+                    if (token != generation || isFinishing() || isDestroyed()) return;
+                    selected = new ArrayList<>(eps);
+                    currentRoutes.clear();
+                    currentRoutes.put("原画直连", selected);
+                    episodesGrid = Ui.column(this);
+                    episodeBox.removeAllViews();
+                    episodeBox.addView(episodesGrid);
+                    renderEpisodes(episodesGrid, 80);
+                    if (Ui.tv(this) && playBtn != null) playBtn.requestFocus();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (token != generation || isFinishing() || isDestroyed()) return;
+                    state.setText("媒体库读取失败：" + e.getMessage());
+                    episodeBox.addView(Ui.outline(this, "重新加载", this::load));
+                });
+            }
+        });
+    }
+
+    /** 详情页内直接并发聚合所有已启用的点播源，找到首个匹配片源立刻加载选集，不跳转搜索页。 */
+    private void aggregateSourcesInPlace(int token, Catalog.Item target) {
+        List<JSONObject> vodSources = new ArrayList<>();
+        JSONArray all = store.array("sources");
+        for (int i = 0; i < all.length(); i++) {
+            JSONObject s = all.optJSONObject(i);
+            if (s != null && "vod".equals(s.optString("type")) && s.optBoolean("enabled", true)) vodSources.add(s);
+        }
+        if (vodSources.isEmpty()) {
+            state.setText("当前没有启用任何点播源，请先在「我的 → 源管理」启用片源");
+            return;
+        }
+        state.setText("正在全网聚合「" + target.title + "」高清片源（0/" + vodSources.size() + "）…");
+        final String wantedKey = Catalog.titleKey(target.title);
+        final java.util.concurrent.atomic.AtomicInteger finished = new java.util.concurrent.atomic.AtomicInteger(0);
+        final java.util.concurrent.atomic.AtomicBoolean firstLoaded = new java.util.concurrent.atomic.AtomicBoolean(false);
+        final int totalSources = vodSources.size();
+
+        for (JSONObject src : vodSources) {
+            final String srcUrl = src.optString("url");
+            final String srcName = src.optString("name", "片源");
+            worker.execute(() -> {
+                Catalog.Item matched = null;
+                try {
+                    String json = Net.get(MainActivity.cmsUrl(srcUrl, "videolist", "wd", target.title));
+                    List<Catalog.Item> found = Catalog.search(json, srcUrl, srcName);
+                    for (Catalog.Item cand : found) {
+                        if (Catalog.titleKey(cand.title).equals(wantedKey)) { matched = cand; break; }
+                    }
+                    if (matched == null) {
+                        for (Catalog.Item cand : found) {
+                            String ck = Catalog.titleKey(cand.title);
+                            if (ck.startsWith(wantedKey) || wantedKey.startsWith(ck)) { matched = cand; break; }
+                        }
+                    }
+                } catch (Exception ignored) {}
+                final Catalog.Item foundItem = matched;
+                final int doneCount = finished.incrementAndGet();
+                runOnUiThread(() -> {
+                    if (token != aggregateGeneration || isFinishing() || isDestroyed()) return;
+                    if (foundItem != null) {
+                        // 保留豆瓣高清海报与评分
+                        if (foundItem.poster.isEmpty() && !item.poster.isEmpty()) foundItem.poster = item.poster;
+                        if (!hasValidRating(foundItem.rating) && hasValidRating(item.rating)) foundItem.rating = item.rating;
+                        if (foundItem.year.isEmpty() && !item.year.isEmpty()) foundItem.year = item.year;
+                        choices.add(foundItem);
+                        renderSources();
+                        if (firstLoaded.compareAndSet(false, true)) {
+                            active = 0;
+                            item = Catalog.Item.from(foundItem.json());
+                            item.title = Catalog.seriesTitle(item);
+                            item.url = "";
+                            updateHeroMeta(item);
+                            load();
+                            return;
+                        }
+                    }
+                    if (!firstLoaded.get()) {
+                        if (doneCount < totalSources) {
+                            state.setText("正在全网聚合「" + target.title + "」高清片源（" + doneCount + "/" + totalSources + "）…");
+                        } else {
+                            state.setText("暂未在已启用的 " + totalSources + " 个片源中找到「" + target.title + "」");
+                            LinearLayout retryRow = Ui.row(this);
+                            retryRow.addView(Ui.outline(this, "重新聚合", this::load));
+                            retryRow.addView(Ui.outline(this, "手动关键词搜索", this::searchOtherSources));
+                            episodeBox.addView(retryRow);
+                        }
+                    }
+                });
+            });
+        }
     }
 
     private void play(int at) {
