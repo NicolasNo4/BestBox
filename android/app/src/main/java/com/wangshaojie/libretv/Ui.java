@@ -213,14 +213,30 @@ final class Ui {
 
     static android.graphics.drawable.Drawable grain(final Context c){return null;}
 
-    /** Apple TV+ 液态玻璃背景画布：深邃蓝黑景深渐变，让前景玻璃层呈现通透折射感。 */
+    /**
+     * Apple TV+ 液态玻璃景深画布：
+     *   深曜石底色叠加左上蓝宝石影院柔光与右下暗紫光晕，让前景所有半透磨砂玻璃容器透出真实折射层次。
+     */
     static Drawable appleBackdrop() {
-        return new GradientDrawable(
+        GradientDrawable base = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                new int[]{0xFF141B2D, 0xFF0A0D16, 0xFF06070B});
+                new int[]{0xFF0E1528, 0xFF090C16, 0xFF06070D});
+        GradientDrawable glowTopLeft = new GradientDrawable();
+        glowTopLeft.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glowTopLeft.setGradientCenter(0.18f, 0.14f);
+        glowTopLeft.setGradientRadius(980f);
+        glowTopLeft.setColors(new int[]{0x422B59B0, 0x18193164, 0x00000000});
+
+        GradientDrawable glowBottomRight = new GradientDrawable();
+        glowBottomRight.setGradientType(GradientDrawable.RADIAL_GRADIENT);
+        glowBottomRight.setGradientCenter(0.86f, 0.84f);
+        glowBottomRight.setGradientRadius(920f);
+        glowBottomRight.setColors(new int[]{0x3858288A, 0x142A1548, 0x00000000});
+
+        return new LayerDrawable(new Drawable[]{base, glowTopLeft, glowBottomRight});
     }
 
-    /** 液态磨砂玻璃圆角块：自上而下微高光半透渐变 + 1dp 玻璃镜面边。 */
+    /** 液态磨砂玻璃圆角块：自上而下通透镜面渐变 + 1dp 高光玻璃边。 */
     static GradientDrawable glassRect(Context c, int topColor, int bottomColor, int strokeColor, int strokeDp, int radiusDp) {
         GradientDrawable d = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{topColor, bottomColor});
         if (radiusDp > 0) d.setCornerRadius(dp(c, radiusDp));
@@ -230,21 +246,21 @@ final class Ui {
 
     /**
      * Apple TV+ 液态玻璃卡片焦点态：
-     *   常态 = 烟熏磨砂玻璃卡片 + 细腻微亮边 (0x26FFFFFF)
-     *   聚焦 / 选中 = 高透玻璃提亮层 + 2.5dp 纯白镜面高光环 (#F5F7FA)
+     *   常态 = 烟熏半透磨砂玻璃（顶部微反光渐变）+ 1dp 细腻玻璃折光描边
+     *   聚焦 / 选中 = 通透液态玻璃提亮层 + 2.5dp 冰白镜面高光环
      */
     static StateListDrawable focus(){
         StateListDrawable d=new StateListDrawable();
         GradientDrawable hi=new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x42FFFFFF, 0x24FFFFFF});
-        hi.setCornerRadius(28f);
-        hi.setStroke(4, FOCUS_RING);
+                new int[]{0x54FFFFFF, 0x2BFFFFFF, 0x1CFFFFFF});
+        hi.setCornerRadius(30f);
+        hi.setStroke(5, FOCUS_RING);
         GradientDrawable norm=new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x22FFFFFF, 0x10FFFFFF});
-        norm.setCornerRadius(28f);
-        norm.setStroke(2, 0x26FFFFFF);
+                new int[]{0x2EFFFFFF, 0x16FFFFFF, 0x0EFFFFFF});
+        norm.setCornerRadius(30f);
+        norm.setStroke(2, 0x38FFFFFF);
         for(int state:new int[]{android.R.attr.state_focused,android.R.attr.state_selected,android.R.attr.state_activated,android.R.attr.state_pressed}){
             d.addState(new int[]{state},hi);
         }
@@ -751,6 +767,7 @@ final class Ui {
         lp.setMargins(dp(c,3),dp(c,3),dp(c,6),dp(c,3));
         b.setLayoutParams(lp);
         plain(b);
+        b.setOnFocusChangeListener((v,focused)->{if(tv(c))focusLift(v,focused,1.06f);});
         return b;
     }
 
@@ -767,6 +784,7 @@ final class Ui {
                 new int[][]{{android.R.attr.state_focused},{android.R.attr.state_selected},{-android.R.attr.state_selected}},
                 new int[]{ON_WHITE,TEXT,MUTED}));
         plain(b);
+        b.setOnFocusChangeListener((v,focused)->{if(tv(c))focusLift(v,focused,1.05f);});
         return b;
     }
 
@@ -1192,21 +1210,36 @@ final class Ui {
                 new int[]{ACCENT_LIGHT,ACCENT_LIGHT,MUTED});
     }
 
+    /** Apple TV / tvOS 丝滑弹性聚焦动效：聚焦轻微上浮 + 弹性回弹放大 + 立体浮层阴影，失焦柔和回落。 */
     static void scale(View v,float value){
-        float from=v.getScaleX();
-        if(Math.abs(from-value)<0.001f)return;
-        Object prev=v.getTag(0x7f0e0001);
-        if(prev instanceof android.animation.ValueAnimator)((android.animation.ValueAnimator)prev).cancel();
-        android.animation.ValueAnimator animator=android.animation.ValueAnimator.ofFloat(from,value);
-        animator.setDuration(130);
-        animator.addUpdateListener(a->{
-            Object val=a.getAnimatedValue();
-            if(val==null)return;
-            float f=(Float)val;
-            if(v.isShown()||f==value){v.setScaleX(f);v.setScaleY(f);}
-        });
-        v.setTag(0x7f0e0001,animator);
-        animator.start();
+        focusLift(v, value > 1.001f, value);
+    }
+
+    static void focusLift(View v, boolean focused, float targetScale){
+        if(v==null)return;
+        float toScale=focused?targetScale:1f;
+        float toY=focused?-dp(v.getContext(),3):0f;
+        float toZ=focused?dp(v.getContext(),12):0f;
+        if(Math.abs(v.getScaleX()-toScale)<0.002f&&Math.abs(v.getTranslationY()-toY)<0.5f)return;
+        v.animate().cancel();
+        if(focused){
+            v.animate()
+             .scaleX(toScale).scaleY(toScale)
+             .translationY(toY)
+             .setDuration(220)
+             .setInterpolator(new android.view.animation.OvershootInterpolator(1.5f))
+             .start();
+        }else{
+            v.animate()
+             .scaleX(1f).scaleY(1f)
+             .translationY(0f)
+             .setDuration(160)
+             .setInterpolator(new android.view.animation.DecelerateInterpolator(2.0f))
+             .start();
+        }
+        if(Build.VERSION.SDK_INT>=21){
+            v.animate().translationZ(toZ);
+        }
     }
 
     static void fade(View v,float to,int duration,Runnable end){

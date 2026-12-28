@@ -1,16 +1,17 @@
 {
-  "versionCode": 56,
-  "versionName": "3.3.0-tv",
-  "tag": "v3.3.0",
-  "apkName": "BestBox-v3.3.0-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.3.0/BestBox-v3.3.0-tv.apk",
-  "sha256": "45bfaeab9cc6b66f65b2e73aa43d63b03cf876b63dc1c2077d3b5b46afc84f29",
-  "sizeBytes": 4354028,
+  "versionCode": 57,
+  "versionName": "3.4.0-tv",
+  "tag": "v3.4.0",
+  "apkName": "BestBox-v3.4.0-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.4.0/BestBox-v3.4.0-tv.apk",
+  "sha256": "10ce68afd3c0ec68b5c480d1d160b9d56e4380872faa0854998691b58b7bed81",
+  "sizeBytes": 4359330,
   "publishedAt": "2026-12-28",
   "notes": [
-    "全新 TMDB 原画级全屏视觉引擎：自动拉取 TMDB 4K 无字 16:9 横屏大海报（original）并真彩 ARGB_8888 渲染，彻底媲美 Infuse / 网易爆米花",
-    "新增 TMDB 中文/英文透明 PNG 艺术字片名 Logo（自动替换详情页普通白字标题），同步展示 TMDB 评分徽标",
-    "新增剧集每集独立 TMDB 16:9 高清剧照、真实分集标题、单集时长与分集简介，底部横向剧集卡片焕然一新",
-    "支持通过本地构建配置安全预置默认 TMDB API Key（源码不含明文密钥），亦可在「媒体库 → 刮削设置」随时覆盖"
+    "全新 Apple TV+ 景深液态玻璃质感 + tvOS 丝滑弹性光标动效：蓝紫影院光晕背景 + 三段镜面玻璃高光 + Overshoot 弹性上浮缩放 + Disney+ 侧栏缓动展收动画",
+    "完整保留 Emby 服务端原生分类类目（/Users/{id}/Views 逐库扫描）并彻底修复「全部媒体库 ▾」往下按跳出左侧栏的问题",
+    "播放器右下角全部图标弹窗改为「图标正上方锚定弹起」的 Infuse 磨砂气泡菜单，不再遮挡视频中央",
+    "新增 Infuse 字幕大小（0.8×～1.55×）、颜色（纯白/暖黄/冰蓝/浅灰）与阴影描边（柔和阴影/黑色粗描边/半透黑底/无阴影）实时自定义",
+    "彻底修复向右快进回跳 00:00 重播问题（Emby 容器后缀与 MediaSourceId 完整 Range 定位 + 缓冲期快进累加防归零 + CBR Seeking）"
   ]
 }

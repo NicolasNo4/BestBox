@@ -21,6 +21,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
 import androidx.media3.exoplayer.upstream.DefaultAllocator;
+import androidx.media3.extractor.DefaultExtractorsFactory;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.CaptionStyleCompat;
 import androidx.media3.ui.PlayerView;
@@ -70,8 +71,10 @@ public final class PlayerActivity extends Activity {
     private final ExecutorService failoverPool = Executors.newSingleThreadExecutor();
     private Future<?> failoverFuture;
 
-    private FrameLayout root;
-    private LinearLayout titleBar, panel, metaPillRow;
+    private FrameLayout root, popoverOverlay;
+    private LinearLayout titleBar, panel, metaPillRow, popoverCard;
+    private View popoverAnchor;
+    private long pendingSeekTargetMs = -1L, pendingSeekAtMs = 0L;
     private TextView title, wallClock, status, osd, clock, failoverBanner, focusCaption;
     private TextView livePill, ipv6Pill, routePill, qualityPill, hdrPill, codecPill, audioPill;
     private SeekBar seek;
@@ -167,13 +170,8 @@ public final class PlayerActivity extends Activity {
         video.setBackgroundColor(Color.BLACK);
         video.setFocusable(false);
         video.setOnTouchListener(this::onVideoTouch);
-        // Infuse 风格极简白色阴影字幕（去黑底框）
-        SubtitleView subView = video.getSubtitleView();
-        if (subView != null) {
-            subView.setStyle(new CaptionStyleCompat(
-                    0xFFFFFFFF, Color.TRANSPARENT, Color.TRANSPARENT,
-                    CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW, 0xCC000000, Typeface.DEFAULT_BOLD));
-        }
+        // 应用持久化的 Infuse 字幕样式（大小 / 颜色 / 阴影）
+        applySubtitleStyle();
         root.addView(video, new FrameLayout.LayoutParams(-1, -1));
 
         // 中央 OSD 胶囊（快进快退 / 音量 / 播放位置预览）
@@ -210,6 +208,12 @@ public final class PlayerActivity extends Activity {
         panel = buildPanel();
         root.addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         panel.setVisibility(View.GONE);
+
+        // 锚定在右下角图标正上方的 Infuse 磨砂玻璃气泡弹窗层
+        popoverOverlay = new FrameLayout(this);
+        popoverOverlay.setVisibility(View.GONE);
+        popoverOverlay.setOnClickListener(v -> dismissPopover());
+        root.addView(popoverOverlay, new FrameLayout.LayoutParams(-1, -1));
     }
 
     private View buildBufferView() {
@@ -446,6 +450,7 @@ public final class PlayerActivity extends Activity {
             @Override public void onStopTrackingTouch(SeekBar sb) { dragging = false; if (player != null && durationMs > 0) player.seekTo(toMs(sb.getProgress())); }
         });
         Ui.focusable(seek, this);
+        seek.setOnKeyListener((v, keyCode, ev) -> keyCode == KeyEvent.KEYCODE_DPAD_LEFT || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT);
         seek.setOnFocusChangeListener((v, focused) -> {
             try { ((SeekBar) v).setThumb(thumbDrawable(focused)); } catch (Throwable ignore) {}
             if (focused && focusCaption != null) focusCaption.setText("左右键快进 / 快退（长按加速）");
@@ -686,6 +691,7 @@ public final class PlayerActivity extends Activity {
                     locked = false;
                     loadStartedAt = 0L;
                     stallStartedAt = 0L;
+                    pendingSeekTargetMs = -1L;
                     consecutiveLiveAutoSkips = 0;
                     hideErrorActions();
                     endBuffering();
@@ -877,7 +883,8 @@ public final class PlayerActivity extends Activity {
         MediaItem.Builder media = new MediaItem.Builder().setUri(activeUrl);
         String path = activeUrl.toLowerCase(Locale.ROOT).split("\\?")[0];
         if (path.endsWith(".m3u8")) media.setMimeType(MimeTypes.APPLICATION_M3U8);
-        MediaSource source = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http))
+        DefaultExtractorsFactory extractors = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
+        MediaSource source = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http), extractors)
                 .createMediaSource(media.build());
 
         ExoPlayer p = ensurePlayer();
@@ -1171,7 +1178,7 @@ public final class PlayerActivity extends Activity {
 
     private void scheduleHidePanel() {
         ui.removeCallbacks(hidePanelTask);
-        if (locked || connecting || buffering) return;
+        if (locked || connecting || buffering || isPopoverVisible()) return;
         ui.postDelayed(hidePanelTask, Ui.tv(this) ? tvPanelIdleMs() : PANEL_IDLE_MS);
     }
 
@@ -1216,7 +1223,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void togglePanel() { if (panelVisible()) hidePanel(); else showPanel(false); }
-    private boolean panelVisible() { return panel != null && panel.getVisibility() == View.VISIBLE && panel.getAlpha() > 0f; }
+    private boolean panelVisible() { return panel != null && panel.getVisibility() == View.VISIBLE && panelOn; }
     private boolean titleVisible() { return titleBar != null && titleBar.getVisibility() == View.VISIBLE && titleBar.getAlpha() > 0f; }
 
     private void showOsd(String text) {
@@ -1228,16 +1235,26 @@ public final class PlayerActivity extends Activity {
         ui.postDelayed(hideOsdTask, 1500);
     }
 
+    private long effectiveCurrentPos() {
+        if (pendingSeekTargetMs >= 0L && SystemClock.uptimeMillis() - pendingSeekAtMs < 3000L) {
+            return pendingSeekTargetMs;
+        }
+        return player == null ? 0L : Math.max(0L, player.getCurrentPosition());
+    }
+
     private void refreshProgress() {
         if (player == null) {
             if (wallClock != null) wallClock.setText(nowTime());
             return;
         }
-        long d = player.getDuration(), p = player.getCurrentPosition();
-        durationMs = d > 0 ? d : 0;
+        long d = player.getDuration();
+        long p = (pendingSeekTargetMs >= 0L && SystemClock.uptimeMillis() - pendingSeekAtMs < 2500L)
+                ? pendingSeekTargetMs
+                : Math.max(0L, player.getCurrentPosition());
+        durationMs = d > 0 ? d : durationMs;
         if (wallClock != null) {
-            if (!live() && d > 0 && d > p) {
-                long endMs = System.currentTimeMillis() + (d - p);
+            if (!live() && durationMs > 0 && durationMs > p) {
+                long endMs = System.currentTimeMillis() + (durationMs - p);
                 String endStr = new java.text.SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(endMs));
                 wallClock.setText(nowTime() + "  ·  " + endStr + " 结束");
             } else {
@@ -1245,12 +1262,12 @@ public final class PlayerActivity extends Activity {
             }
         }
         if (!dragging && holdDir == 0 && seek != null && clock != null) {
-            seek.setProgress(d > 0 ? (int) Math.max(0, Math.min(10000L, p * 10000L / d)) : 0);
+            seek.setProgress(durationMs > 0 ? (int) Math.max(0, Math.min(10000L, p * 10000L / durationMs)) : 0);
             clock.setText(fmt(p));
             if (remainClock != null && Ui.tv(this)) {
-                remainClock.setText(d > 0 ? ("-" + fmt(Math.max(0, d - p))) : "00:00");
+                remainClock.setText(durationMs > 0 ? ("-" + fmt(Math.max(0, durationMs - p))) : "00:00");
             } else {
-                setTotal(d);
+                setTotal(durationMs);
             }
         }
     }
@@ -1390,11 +1407,18 @@ public final class PlayerActivity extends Activity {
     // ================= 5 档非线性长按快进快退 =================
 
     private void seekBy(long ms) {
-        if (player == null) return;
-        long d = player.getDuration(), p = player.getCurrentPosition();
-        long t = Math.max(0, p + ms);
-        if (d > 0) t = Math.min(t, d);
+        if (player == null || live()) return;
+        long d = player.getDuration();
+        if (d > 0) durationMs = d;
+        long p = effectiveCurrentPos();
+        long t = Math.max(0L, p + ms);
+        if (durationMs > 0) t = Math.min(t, Math.max(0L, durationMs - 500L));
+        pendingSeekTargetMs = t;
+        pendingSeekAtMs = SystemClock.uptimeMillis();
         player.seekTo(t);
+        if (clock != null) clock.setText(fmt(t));
+        if (remainClock != null && durationMs > 0) remainClock.setText("-" + fmt(Math.max(0, durationMs - t)));
+        if (seek != null && durationMs > 0) seek.setProgress((int) Math.max(0, Math.min(10000L, t * 10000L / durationMs)));
         showOsd((ms > 0 ? "快进 " : "快退 ") + (Math.abs(ms) / 1000) + " 秒 · " + fmt(t));
     }
 
@@ -1404,13 +1428,14 @@ public final class PlayerActivity extends Activity {
         @Override public void run() {
             if (holdDir == 0 || player == null || exiting) return;
             long held = SystemClock.uptimeMillis() - holdSince;
-            long d = durationMs > 0 ? durationMs : Math.max(0, player.getDuration());
-            int step = holdStep(held, d);
+            long d = player.getDuration();
+            if (d > 0) durationMs = d;
+            int step = holdStep(held, durationMs);
             int tier = holdTierOf(held);
             scheduleHidePanel();
             if (panel == null || panel.getVisibility() != View.VISIBLE) showPanel(false);
-            advancePreview(holdDir * (long) step, d, tier);
-            if (holdDir != 0 && !holdReachedBoundary(holdTargetMs, d, holdDir)) {
+            advancePreview(holdDir * (long) step, durationMs, tier);
+            if (holdDir != 0 && !holdReachedBoundary(holdTargetMs, durationMs, holdDir)) {
                 ui.postDelayed(this, holdInterval(held));
             }
         }
@@ -1420,10 +1445,10 @@ public final class PlayerActivity extends Activity {
         if (player == null || live()) return;
         if (holdDir == dir) return;
         long d = player.getDuration();
-        durationMs = d > 0 ? d : 0;
+        if (d > 0) durationMs = d;
         holdDir = dir;
         holdSince = SystemClock.uptimeMillis();
-        holdStartMs = Math.max(0, player.getCurrentPosition());
+        holdStartMs = effectiveCurrentPos();
         holdTargetMs = holdStartMs;
         advancePreview(dir * 10000L, durationMs, 1);
         ui.removeCallbacks(holdTask);
@@ -1435,6 +1460,7 @@ public final class PlayerActivity extends Activity {
         if (d > 0) next = Math.min(next, Math.max(0, d - 500));
         holdTargetMs = next;
         if (clock != null) clock.setText(fmt(holdTargetMs));
+        if (remainClock != null && d > 0) remainClock.setText("-" + fmt(Math.max(0, d - holdTargetMs)));
         if (seek != null && d > 0) seek.setProgress((int) Math.max(0, Math.min(10000L, holdTargetMs * 10000L / d)));
         long diff = holdTargetMs - holdStartMs;
         String sign = diff >= 0 ? "+" : "-";
@@ -1477,11 +1503,15 @@ public final class PlayerActivity extends Activity {
         ui.removeCallbacks(holdTask);
         scheduleHidePanel();
         if (player != null) {
+            pendingSeekTargetMs = target;
+            pendingSeekAtMs = SystemClock.uptimeMillis();
             player.seekTo(target);
             long d = player.getDuration();
+            if (d > 0) durationMs = d;
             if (clock != null) clock.setText(fmt(target));
-            if (seek != null && d > 0) seek.setProgress((int) Math.max(0, Math.min(10000L, target * 10000L / d)));
-            showOsd(fmt(target) + (d > 0 ? " / " + fmt(d) : ""));
+            if (remainClock != null && durationMs > 0) remainClock.setText("-" + fmt(Math.max(0, durationMs - target)));
+            if (seek != null && durationMs > 0) seek.setProgress((int) Math.max(0, Math.min(10000L, target * 10000L / durationMs)));
+            showOsd(fmt(target) + (durationMs > 0 ? " / " + fmt(durationMs) : ""));
         }
     }
 
@@ -1493,15 +1523,126 @@ public final class PlayerActivity extends Activity {
                 : String.format(Locale.getDefault(), "%02d:%02d", m, x);
     }
 
-    // ================= 弹框选择器（选集 / 切换线路 / 倍速 / 画面） =================
+    // ================= Infuse 图标正上方锚定毛玻璃气泡弹窗（不再遮挡屏幕中央） =================
+
+    private interface PopoverPick { void pick(int index); }
+
+    private boolean isPopoverVisible() {
+        return popoverOverlay != null && popoverOverlay.getVisibility() == View.VISIBLE;
+    }
+
+    private void dismissPopover() {
+        if (popoverOverlay == null || popoverOverlay.getVisibility() != View.VISIBLE) return;
+        popoverOverlay.setVisibility(View.GONE);
+        popoverOverlay.removeAllViews();
+        popoverCard = null;
+        View restore = popoverAnchor;
+        popoverAnchor = null;
+        if (restore != null && restore.isShown()) restore.requestFocus();
+        scheduleHidePanel();
+    }
+
+    /** 在被点击的右下角圆图标正上方弹出 Infuse 磨砂玻璃气泡菜单，带柔和上浮动画与遥控器聚焦支持。 */
+    private void showPopover(View anchor, String heading, String[] labels, int checkedIndex, boolean keepOpenOnPick, PopoverPick onPick) {
+        if (popoverOverlay == null || labels == null || labels.length == 0) return;
+        if (!Ui.tv(this)) {
+            UiDialog.list(this, heading, labels, checkedIndex, onPick::pick);
+            return;
+        }
+        ui.removeCallbacks(hidePanelTask);
+        popoverAnchor = anchor;
+        popoverOverlay.removeAllViews();
+
+        int cardW = Ui.dp(this, 316);
+        LinearLayout card = Ui.column(this);
+        card.setBackground(Ui.glassRect(this, 0xF2181E2E, 0xEB101420, 0x4CFFFFFF, 1, 18));
+        card.setPadding(Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12), Ui.dp(this, 12));
+        card.setClickable(true);
+        popoverCard = card;
+
+        TextView head = Ui.label(this, heading, 13, 0xCCFFFFFF);
+        head.setTypeface(null, Typeface.BOLD);
+        head.setPadding(Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 10), Ui.dp(this, 8));
+        card.addView(head);
+
+        LinearLayout listBox = Ui.column(this);
+        View focusTarget = null;
+        for (int i = 0; i < labels.length; i++) {
+            final int idx = i;
+            boolean sel = (i == checkedIndex);
+            Button itemBtn = new Button(this);
+            itemBtn.setAllCaps(false);
+            itemBtn.setText((sel ? "●  " : "    ") + labels[i]);
+            itemBtn.setTextSize(13);
+            itemBtn.setTypeface(null, sel ? Typeface.BOLD : Typeface.NORMAL);
+            itemBtn.setSingleLine(true);
+            itemBtn.setEllipsize(TextUtils.TruncateAt.END);
+            itemBtn.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+            itemBtn.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), 0);
+            itemBtn.setMinHeight(Ui.dp(this, 40));
+
+            StateListDrawable bg = new StateListDrawable();
+            bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 11));
+            bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, 0xFFD8DEE9, 0, 0, 11));
+            bg.addState(new int[]{}, sel ? Ui.rounded(this, 0x2E0A84FF, 0x5564B5FF, 1, 11) : new ColorDrawable(0x00000000));
+            itemBtn.setBackground(bg);
+            itemBtn.setTextColor(new ColorStateList(
+                    new int[][]{{android.R.attr.state_focused}, {android.R.attr.state_pressed}, {-android.R.attr.state_focused}},
+                    new int[]{Ui.ON_WHITE, Ui.ON_WHITE, sel ? 0xFFFFFFFF : 0xE6F5F5F7}));
+            Ui.focusable(itemBtn, this);
+            Ui.plain(itemBtn);
+            itemBtn.setOnClickListener(v -> {
+                if (!keepOpenOnPick) dismissPopover();
+                onPick.pick(idx);
+            });
+            LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 40));
+            ilp.setMargins(0, Ui.dp(this, 2), 0, Ui.dp(this, 2));
+            listBox.addView(itemBtn, ilp);
+            if (sel || focusTarget == null) focusTarget = itemBtn;
+        }
+
+        int maxListH = Ui.dp(this, Math.min(310, labels.length * 44 + 8));
+        ScrollView sv = Ui.scroll(this, listBox);
+        card.addView(sv, new LinearLayout.LayoutParams(-1, maxListH));
+
+        // 精准锚定到点击图标正上方
+        int rootW = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        int rootH = root.getHeight() > 0 ? root.getHeight() : getResources().getDisplayMetrics().heightPixels;
+        int leftMargin = rootW - cardW - Ui.dp(this, 44);
+        int bottomMargin = Ui.dp(this, 108);
+        if (anchor != null && anchor.isShown()) {
+            int[] loc = new int[2];
+            int[] rootLoc = new int[2];
+            anchor.getLocationInWindow(loc);
+            root.getLocationInWindow(rootLoc);
+            int anchorCenterX = (loc[0] - rootLoc[0]) + anchor.getWidth() / 2;
+            int anchorTopY = loc[1] - rootLoc[1];
+            leftMargin = Math.max(Ui.dp(this, 24), Math.min(rootW - cardW - Ui.dp(this, 28), anchorCenterX - cardW / 2));
+            bottomMargin = Math.max(Ui.dp(this, 92), (rootH - anchorTopY) + Ui.dp(this, 12));
+        }
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(cardW, -2, Gravity.BOTTOM | Gravity.START);
+        clp.leftMargin = leftMargin;
+        clp.bottomMargin = bottomMargin;
+        popoverOverlay.addView(card, clp);
+        popoverOverlay.setVisibility(View.VISIBLE);
+
+        // 从图标正上方柔和弹起动效
+        card.setAlpha(0f);
+        card.setTranslationY(Ui.dp(this, 14));
+        card.setScaleX(0.95f);
+        card.setScaleY(0.95f);
+        card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(150).start();
+
+        final View toFocus = focusTarget;
+        if (toFocus != null) card.post(toFocus::requestFocus);
+    }
+
+    // ================= 弹框选择器（锚定于各右下角圆形图标正上方） =================
 
     private void pickEpisode() {
         String[] labels = new String[items.size()];
-        for (int n = 0; n < labels.length; n++) {
-            Catalog.Item it = items.get(n);
-            labels[n] = it.title;
-        }
-        UiDialog.list(this, live() ? "频道列表" : "选集", labels, index, n -> {
+        for (int n = 0; n < labels.length; n++) labels[n] = items.get(n).title;
+        showPopover(listButton, live() ? "频道列表" : "选集列表", labels, index, false, n -> {
             save();
             index = n;
             consecutiveLiveAutoSkips = 0;
@@ -1515,7 +1656,7 @@ public final class PlayerActivity extends Activity {
         for (int i = 0; i < currentRoutes.size(); i++) {
             String u = currentRoutes.get(i);
             String host = Net.hostOf(u);
-            labels.add("线路 " + (i + 1) + "  ·  IPv4 高清" + (host == null ? "" : (" (" + host + ")")));
+            labels.add("线路 " + (i + 1) + (host == null ? "" : (" · " + host)));
         }
         final int routeCount = currentRoutes.size();
         if (!live()) {
@@ -1527,7 +1668,7 @@ public final class PlayerActivity extends Activity {
             Ui.toast(this, "当前暂无其他备用线路");
             return;
         }
-        UiDialog.list(this, "切换播放线路 / 片源", labels.toArray(new String[0]), currentRouteIndex, n -> {
+        showPopover(routeButton, "切换线路 / 片源", labels.toArray(new String[0]), currentRouteIndex, false, n -> {
             if (n < routeCount) {
                 if (n != currentRouteIndex) {
                     save();
@@ -1625,7 +1766,7 @@ public final class PlayerActivity extends Activity {
             }
         }
         if (labels.isEmpty()) { Ui.toast(this, "当前影片只有默认音轨"); return; }
-        UiDialog.list(this, "选择音轨", labels.toArray(new String[0]), checked, n -> {
+        showPopover(audioButton, "选择音轨", labels.toArray(new String[0]), checked, false, n -> {
             TrackSelectionParameters params = player.getTrackSelectionParameters().buildUpon()
                     .setOverrideForType(new TrackSelectionOverride(groups.get(n), indices.get(n)))
                     .build();
@@ -1634,8 +1775,73 @@ public final class PlayerActivity extends Activity {
         });
     }
 
-    /** Infuse 字幕切换器（支持关闭字幕或切换内封/外挂字幕轨）。 */
+    // ================= Infuse 字幕全套自定义（轨道 / 大小 / 颜色 / 阴影） =================
+
+    private static final String[] SUB_SIZE_NAMES = {"小 (0.8×)", "标准 (1.0×)", "大 (1.25×)", "特大 (1.55×)"};
+    private static final float[] SUB_SIZE_SCALES = {0.80f, 1.00f, 1.25f, 1.55f};
+    private static final String[] SUB_COLOR_NAMES = {"纯白", "暖黄", "冰蓝", "浅灰"};
+    private static final int[] SUB_COLOR_VALUES = {0xFFFFFFFF, 0xFFFFE066, 0xFF8BE9FD, 0xFFD0D6E0};
+    private static final String[] SUB_SHADOW_NAMES = {"柔和阴影（推荐）", "黑色粗描边", "半透黑底", "无阴影"};
+
+    private void applySubtitleStyle() {
+        if (video == null) return;
+        SubtitleView subView = video.getSubtitleView();
+        if (subView == null) return;
+        JSONObject p = store != null ? store.object("preferences") : new JSONObject();
+        int sizeIdx = Math.max(0, Math.min(SUB_SIZE_SCALES.length - 1, p.optInt("sub_size", 1)));
+        int colorIdx = Math.max(0, Math.min(SUB_COLOR_VALUES.length - 1, p.optInt("sub_color", 0)));
+        int shadowIdx = Math.max(0, Math.min(SUB_SHADOW_NAMES.length - 1, p.optInt("sub_shadow", 0)));
+
+        int fg = SUB_COLOR_VALUES[colorIdx];
+        int bg = (shadowIdx == 2) ? 0x99000000 : Color.TRANSPARENT;
+        int edgeType = shadowIdx == 0 ? CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
+                : (shadowIdx == 1 ? CaptionStyleCompat.EDGE_TYPE_OUTLINE : CaptionStyleCompat.EDGE_TYPE_NONE);
+        int edgeColor = (shadowIdx == 0 || shadowIdx == 1) ? 0xDD000000 : Color.TRANSPARENT;
+
+        subView.setStyle(new CaptionStyleCompat(fg, bg, Color.TRANSPARENT, edgeType, edgeColor, Typeface.DEFAULT_BOLD));
+        subView.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * SUB_SIZE_SCALES[sizeIdx]);
+    }
+
+    private void saveSubPref(String key, int value) {
+        try {
+            JSONObject p = store.object("preferences");
+            p.put(key, value);
+            store.putObject("preferences", p);
+        } catch (Exception ignored) {}
+        applySubtitleStyle();
+    }
+
+    /** 点击 CC 图标：在正上方弹出 Infuse 字幕主菜单（字幕轨 / 大小 / 颜色 / 阴影）。 */
     private void pickSubtitleTrack() {
+        JSONObject p = store.object("preferences");
+        int sizeIdx = Math.max(0, Math.min(SUB_SIZE_NAMES.length - 1, p.optInt("sub_size", 1)));
+        int colorIdx = Math.max(0, Math.min(SUB_COLOR_NAMES.length - 1, p.optInt("sub_color", 0)));
+        int shadowIdx = Math.max(0, Math.min(SUB_SHADOW_NAMES.length - 1, p.optInt("sub_shadow", 0)));
+
+        String[] menu = {
+                "字幕轨道选择  ▸",
+                "字幕大小：" + SUB_SIZE_NAMES[sizeIdx] + "  ▸",
+                "字幕颜色：" + SUB_COLOR_NAMES[colorIdx] + "  ▸",
+                "字幕阴影：" + SUB_SHADOW_NAMES[shadowIdx] + "  ▸"
+        };
+        showPopover(subtitleButton, "字幕设置", menu, -1, true, idx -> {
+            if (idx == 0) pickSubtitleTrackList();
+            else if (idx == 1) showPopover(subtitleButton, "字幕大小", SUB_SIZE_NAMES, sizeIdx, false, n -> {
+                saveSubPref("sub_size", n);
+                Ui.toast(this, "字幕大小：" + SUB_SIZE_NAMES[n]);
+            });
+            else if (idx == 2) showPopover(subtitleButton, "字幕颜色", SUB_COLOR_NAMES, colorIdx, false, n -> {
+                saveSubPref("sub_color", n);
+                Ui.toast(this, "字幕颜色：" + SUB_COLOR_NAMES[n]);
+            });
+            else showPopover(subtitleButton, "字幕阴影 / 描边", SUB_SHADOW_NAMES, shadowIdx, false, n -> {
+                saveSubPref("sub_shadow", n);
+                Ui.toast(this, "字幕样式：" + SUB_SHADOW_NAMES[n]);
+            });
+        });
+    }
+
+    private void pickSubtitleTrackList() {
         if (player == null) return;
         List<String> labels = new ArrayList<>();
         final List<TrackGroup> groups = new ArrayList<>();
@@ -1656,8 +1862,8 @@ public final class PlayerActivity extends Activity {
                 indices.add(i);
             }
         }
-        if (labels.size() == 1) { Ui.toast(this, "当前片源未包含内封字幕"); return; }
-        UiDialog.list(this, "字幕设置", labels.toArray(new String[0]), checked, n -> {
+        if (labels.size() == 1) { dismissPopover(); Ui.toast(this, "当前片源未包含内封字幕"); return; }
+        showPopover(subtitleButton, "选择字幕轨", labels.toArray(new String[0]), checked, false, n -> {
             TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
             if (n == 0) {
                 b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
@@ -1670,23 +1876,23 @@ public final class PlayerActivity extends Activity {
         });
     }
 
-    /** Infuse 快捷设置面板（倍速 / 画面比例 / 收藏 / 实时媒体解码参数）。 */
+    /** Infuse 快捷设置气泡（锚定在齿轮图标正上方：倍速 / 画面比例 / 收藏 / 实时媒体解码参数）。 */
     private void openInfuseSettings() {
         boolean faved = !items.isEmpty() && store.favorite(items.get(index));
         List<String> opts = new ArrayList<>();
-        if (!live()) opts.add("播放速度  (" + playbackSpeed + "×)");
-        opts.add("画面比例（适应 / 填满 / 裁切）");
+        if (!live()) opts.add("播放速度  (" + playbackSpeed + "×)  ▸");
+        opts.add("画面比例（适应 / 填满 / 裁切）  ▸");
         opts.add(faved ? "取消收藏" : "加入我的收藏");
-        if (!detectedTechInfo.isEmpty()) opts.add("当前流信息：" + detectedTechInfo);
-        UiDialog.list(this, "Infuse 播放设置", opts.toArray(new String[0]), -1, n -> {
+        if (!detectedTechInfo.isEmpty()) opts.add("流信息：" + detectedTechInfo);
+        showPopover(settingsButton, "播放设置", opts.toArray(new String[0]), -1, true, n -> {
             int cur = n;
             if (!live()) {
                 if (cur == 0) { pickSpeed(); return; }
                 cur--;
             }
             if (cur == 0) pickRatio();
-            else if (cur == 1) toggleFavorite();
-            else if (!detectedTechInfo.isEmpty()) Ui.toast(this, detectedTechInfo);
+            else if (cur == 1) { dismissPopover(); toggleFavorite(); }
+            else { dismissPopover(); if (!detectedTechInfo.isEmpty()) Ui.toast(this, detectedTechInfo); }
         });
     }
 
@@ -1695,20 +1901,24 @@ public final class PlayerActivity extends Activity {
         String[] labels = {"0.75×", "1.0×", "1.25×", "1.5×", "2.0×"};
         int checked = 1;
         for (int n = 0; n < speeds.length; n++) if (Math.abs(playbackSpeed - speeds[n]) < 0.01f) checked = n;
-        UiDialog.list(this, "播放速度", labels, checked, n -> {
+        showPopover(settingsButton, "播放速度", labels, checked, false, n -> {
             playbackSpeed = speeds[n];
             if (player != null) player.setPlaybackSpeed(playbackSpeed);
             if (speedButton != null) speedButton.setText(labels[n]);
+            Ui.toast(this, "倍速：" + labels[n]);
         });
     }
 
     private void pickRatio() {
         String[] labels = {"适应屏幕（推荐）", "填满屏幕", "裁切放大"};
-        UiDialog.list(this, "画面比例", labels, -1, n -> video.setResizeMode(new int[]{
-                AspectRatioFrameLayout.RESIZE_MODE_FIT,
-                AspectRatioFrameLayout.RESIZE_MODE_FILL,
-                AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-        }[n]));
+        showPopover(settingsButton, "画面比例", labels, -1, false, n -> {
+            video.setResizeMode(new int[]{
+                    AspectRatioFrameLayout.RESIZE_MODE_FIT,
+                    AspectRatioFrameLayout.RESIZE_MODE_FILL,
+                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+            }[n]);
+            Ui.toast(this, "画面：" + labels[n]);
+        });
     }
 
     private void save() {
@@ -1777,6 +1987,15 @@ public final class PlayerActivity extends Activity {
     @Override public boolean dispatchKeyEvent(KeyEvent event) {
         if (mediaKey(event)) return true;
         int eventAction = event.getAction(), eventCode = event.getKeyCode();
+
+        // 气泡弹窗开启时：按返回键仅收起气泡并把焦点还回原图标；上下确定键交由弹窗自身处理
+        if (isPopoverVisible()) {
+            if (eventCode == KeyEvent.KEYCODE_BACK || eventCode == KeyEvent.KEYCODE_ESCAPE) {
+                if (eventAction == KeyEvent.ACTION_UP) dismissPopover();
+                return true;
+            }
+            return super.dispatchKeyEvent(event);
+        }
 
         // 返回键统一处理：杜绝后台播放与重复按返回键
         if (eventCode == KeyEvent.KEYCODE_BACK || eventCode == KeyEvent.KEYCODE_ESCAPE) {

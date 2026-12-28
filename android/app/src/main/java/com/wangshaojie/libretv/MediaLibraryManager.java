@@ -179,15 +179,55 @@ public final class MediaLibraryManager {
         authenticateEmby(m);
         addOrUpdateMount(store, m);
         String base = trimTrailingSlash(m.url);
-        String url = base + "/Users/" + URLEncoder.encode(m.userId, "UTF-8")
+        String uid = URLEncoder.encode(m.userId, "UTF-8");
+        List<Catalog.Item> all = new ArrayList<>();
+
+        // 优先拉取 Emby 服务端建好的原生媒体库分类（/Users/{id}/Views，如电影 / 电视剧 / 动漫 / 4K专区等）
+        try {
+            String viewsJson = httpRequest("GET", base + "/Users/" + uid + "/Views", embyHeaders(m.token), null);
+            JSONArray views = new JSONObject(viewsJson).optJSONArray("Items");
+            if (views != null && views.length() > 0) {
+                Set<String> seenIds = new HashSet<>();
+                for (int i = 0; i < views.length(); i++) {
+                    JSONObject v = views.optJSONObject(i);
+                    if (v == null) continue;
+                    String vid = v.optString("Id", "");
+                    String vName = v.optString("Name", "").trim();
+                    String colType = v.optString("CollectionType", "").toLowerCase(Locale.ROOT);
+                    if (vid.isEmpty() || vName.isEmpty()) continue;
+                    if ("music".equals(colType) || "books".equals(colType) || "livetv".equals(colType)
+                            || "playlists".equals(colType) || "photos".equals(colType)) continue;
+                    if (cb != null) cb.onProgress("正在扫描 Emby「" + vName + "」…");
+                    String url = base + "/Users/" + uid + "/Items?ParentId=" + URLEncoder.encode(vid, "UTF-8")
+                            + "&Recursive=true&IncludeItemTypes=Movie,Series"
+                            + "&Fields=Overview,MediaSources,ProductionYear,CommunityRating,Genres,Path,BackdropImageTags"
+                            + "&SortBy=DateCreated&SortOrder=Descending&Limit=250";
+                    try {
+                        String json = httpRequest("GET", url, embyHeaders(m.token), null);
+                        List<Catalog.Item> viewItems = parseEmbyItems(json, m, vName);
+                        for (Catalog.Item it : viewItems) {
+                            if (seenIds.add(it.vodId)) all.add(it);
+                        }
+                    } catch (Exception ignored) {}
+                }
+                if (!all.isEmpty()) return all;
+            }
+        } catch (Exception ignored) {}
+
+        // 兜底：若 /Views 不可用则全局扫描
+        String url = base + "/Users/" + uid
                 + "/Items?Recursive=true&IncludeItemTypes=Movie,Series"
-                + "&Fields=Overview,MediaSources,ProductionYear,CommunityRating,Genres,Path"
-                + "&SortBy=DateCreated&SortOrder=Descending&Limit=200";
+                + "&Fields=Overview,MediaSources,ProductionYear,CommunityRating,Genres,Path,BackdropImageTags"
+                + "&SortBy=DateCreated&SortOrder=Descending&Limit=300";
         String json = httpRequest("GET", url, embyHeaders(m.token), null);
-        return parseEmbyItems(json, m);
+        return parseEmbyItems(json, m, "");
     }
 
     static List<Catalog.Item> parseEmbyItems(String json, Mount m) throws JSONException {
+        return parseEmbyItems(json, m, "");
+    }
+
+    static List<Catalog.Item> parseEmbyItems(String json, Mount m, String viewCategory) throws JSONException {
         List<Catalog.Item> out = new ArrayList<>();
         String base = trimTrailingSlash(m.url);
         JSONArray arr = new JSONObject(json).optJSONArray("Items");
@@ -209,7 +249,9 @@ public final class MediaLibraryManager {
             double rating = obj.optDouble("CommunityRating", 0);
             if (rating > 0.1) item.rating = String.format(Locale.US, "%.1f", rating);
             item.summary = obj.optString("Overview", "");
-            item.category = "Series".equalsIgnoreCase(itemType) ? "Emby 剧集" : "Emby 电影";
+            item.category = (viewCategory != null && !viewCategory.isEmpty())
+                    ? viewCategory
+                    : ("Series".equalsIgnoreCase(itemType) ? "电视剧" : "电影");
             item.group = "Series".equalsIgnoreCase(itemType) ? "series" : "movie";
             item.poster = base + "/Items/" + id + "/Images/Primary?maxHeight=600&quality=88&api_key=" + m.token;
             JSONArray backdrops = obj.optJSONArray("BackdropImageTags");
@@ -221,13 +263,35 @@ public final class MediaLibraryManager {
 
             String tech = extractEmbyTechTags(obj);
             if ("Movie".equalsIgnoreCase(itemType)) {
-                item.url = base + "/Videos/" + id + "/stream?Static=true&api_key=" + m.token;
+                item.url = buildEmbyDirectStreamUrl(base, id, obj, m.token);
                 item.headers.put("X-Emby-Token", m.token);
             }
             item.remarks = tech.isEmpty() ? m.name : tech;
             out.add(item);
         }
         return out;
+    }
+
+    /** 构造带容器后缀与 MediaSourceId 的 Emby 原画直连地址，确保服务端返回完整 Content-Length 与 HTTP Range 支持精准快进不回跳。 */
+    private static String buildEmbyDirectStreamUrl(String base, String itemId, JSONObject obj, String token) {
+        String container = "";
+        String msId = "";
+        JSONArray sources = obj.optJSONArray("MediaSources");
+        if (sources != null && sources.length() > 0) {
+            JSONObject ms = sources.optJSONObject(0);
+            if (ms != null) {
+                container = ms.optString("Container", "").trim();
+                int comma = container.indexOf(',');
+                if (comma > 0) container = container.substring(0, comma).trim();
+                msId = ms.optString("Id", "").trim();
+            }
+        }
+        String suffix = (!container.isEmpty() && container.matches("[a-zA-Z0-9]{2,6}")) ? ("." + container) : "";
+        StringBuilder sb = new StringBuilder(base).append("/Videos/").append(itemId).append("/stream").append(suffix)
+                .append("?Static=true");
+        if (!msId.isEmpty()) sb.append("&MediaSourceId=").append(msId);
+        sb.append("&api_key=").append(token);
+        return sb.toString();
     }
 
     /** 拉取 Emby 剧集的全部季/集原画直连地址。 */
@@ -255,7 +319,7 @@ public final class MediaLibraryManager {
 
             Catalog.Item item = new Catalog.Item();
             item.title = series.title + " · " + label;
-            item.url = base + "/Videos/" + eid + "/stream?Static=true&api_key=" + m.token;
+            item.url = buildEmbyDirectStreamUrl(base, eid, ep, m.token);
             item.headers.put("X-Emby-Token", m.token);
             item.poster = base + "/Items/" + eid + "/Images/Primary?maxWidth=640&quality=88&api_key=" + m.token;
             item.backdrop = series.backdrop;
