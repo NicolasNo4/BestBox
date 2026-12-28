@@ -1464,11 +1464,11 @@ public final class MainActivity extends Activity {
         for (MediaLibraryManager.Mount m : mounts) if (MediaLibraryManager.TYPE_EMBY.equals(m.type)) hasEmby = true;
         int schemaVer = store.object("preferences").optInt("lib_schema_v", 0);
         if (hasEmby && !libraryAutoSyncedOnce && !librarySyncRunning
-                && (store.array(MediaLibraryManager.VIEWS_KEY).length() == 0 || schemaVer < 2)) {
+                && (store.array(MediaLibraryManager.VIEWS_KEY).length() == 0 || schemaVer < 3)) {
             libraryAutoSyncedOnce = true;
             try {
                 JSONObject prefs = store.object("preferences");
-                prefs.put("lib_schema_v", 2);
+                prefs.put("lib_schema_v", 3);
                 store.putObject("preferences", prefs);
             } catch (Exception ignored) {}
             syncMediaLibrary("");

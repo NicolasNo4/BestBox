@@ -1,15 +1,15 @@
 {
-  "versionCode": 63,
-  "versionName": "3.6.4-tv",
-  "tag": "v3.6.4",
-  "apkName": "BestBox-v3.6.4-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.4/BestBox-v3.6.4-tv.apk",
-  "sha256": "7e4b7371438b2be688fba18c54ab42376ff0a035fc993912b3dd5521b39ba284",
-  "sizeBytes": 4388132,
+  "versionCode": 64,
+  "versionName": "3.6.5-tv",
+  "tag": "v3.6.5",
+  "apkName": "BestBox-v3.6.5-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.5/BestBox-v3.6.5-tv.apk",
+  "sha256": "ce5c1dc9f500d6917fb3a6012a50f525cf526e67c81d19ed0cdb4ee81304e441",
+  "sizeBytes": 4388316,
   "publishedAt": "2026-12-28",
   "notes": [
-    "完整放行原生 4K@60fps / 4K@120fps 高帧率硬解：解除 Android TV 1080p UI 视口限制、帧率上限与高码率上限（clearViewportSizeConstraints + setMaxVideoSize/FrameRate/Bitrate = MAX + setExceedRendererCapabilitiesIfNecessary）",
-    "开启 Android 11 MediaCodec 异步缓冲入队（forceEnableMediaCodecAsynchronousQueueing）与无缝帧率同步策略，突破同步 IPC 瓶颈锁稳 60fps",
-    "新增电视面板刷新率自动匹配（60fps/24fps 自动切 60Hz/120Hz、50fps/25fps 自动切 50Hz/100Hz），避免停留在默认 50Hz 导致 60 帧丢帧，并在播放顶栏与流信息中实时显示 4K 60fps 徽标"
+    "全站界面画质拉满至 85 寸大屏锐利档：全屏轮播大图、详情页海报与海报墙卡片全部升级为 32 位真彩 ARGB_8888 解码（彻底消除暗部色带），海报解码分辨率从 400×600 提升至 600×900",
+    "Emby 拉图画质全面提纯：海报 maxHeight=900 / quality=95，全屏横幅 maxWidth=1920 / quality=96，我的媒体分类与剧照 maxWidth=960 / quality=95，并在首次打开媒体库时自动静默刷新为高画质地址",
+    "内存与磁盘海报缓存扩容至 48MB / 96MB（进 4K 播放器仍自动释放内存缓存保障零闪退），兼顾极致锐利与切图秒开"
   ]
 }
