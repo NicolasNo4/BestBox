@@ -121,11 +121,13 @@ public final class DetailActivity extends Activity {
                 new int[]{0xA6080A10, 0x52080A10, 0x10080A10, 0x00080A10}));
         root.addView(lScrim, new FrameLayout.LayoutParams(-1, -1));
 
-        // 2. 主滚动内容层（整体下沉至屏幕下方 3/4 左下角，仅让选集卡片顶部边缘轻露于屏幕最底端，按↓平滑滚入选集与同类推荐）
+        // 2. 主滚动内容层（按真实屏幕高度百分比动态下沉至下方 52% 起，适配 240dpi/320dpi 所有电视，保证首屏仅露出选集卡片顶边！）
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int topPadPx = tv ? Math.round(screenH * 0.50f) : Ui.dp(this, 195);
         body = Ui.column(this);
         body.setClipChildren(false);
         body.setClipToPadding(false);
-        body.setPadding(Ui.dp(this, tv ? 48 : 16), Ui.dp(this, tv ? 228 : 185), Ui.dp(this, tv ? 48 : 16), Ui.dp(this, 36));
+        body.setPadding(Ui.dp(this, tv ? 52 : 16), topPadPx, Ui.dp(this, tv ? 52 : 16), Ui.dp(this, 36));
         scroll = Ui.scroll(this, body);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
@@ -230,8 +232,12 @@ public final class DetailActivity extends Activity {
         heroCol.addView(actionRow, new LinearLayout.LayoutParams(-2, -2));
 
         body.addView(heroCol, new LinearLayout.LayoutParams(-1, -2));
-        // 留出适当垂直缓冲，使选集卡片仅顶部圆角轻露于屏幕最底边（按↓即丝滑滚动展现全集与同类推荐）
-        body.addView(Ui.gap(this, tv ? 42 : 24));
+        // 留出动态垂直间距，使选集卡片仅顶部圆角轻露于屏幕最底边（按↓即丝滑滚动展现全集与同类推荐）
+        int screenH2 = getResources().getDisplayMetrics().heightPixels;
+        int bottomGapPx = tv ? Math.round(screenH2 * 0.085f) : Ui.dp(this, 24);
+        View spacer = new View(this);
+        spacer.setLayoutParams(new LinearLayout.LayoutParams(1, bottomGapPx));
+        body.addView(spacer);
 
         if (tv) playHeroBtn.post(() -> { if (!isFinishing() && !isDestroyed()) playHeroBtn.requestFocus(); });
     }

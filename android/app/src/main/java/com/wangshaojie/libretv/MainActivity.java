@@ -1562,29 +1562,106 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        // ---- 子视图 2：媒体库清单（个人媒体库收藏 / 近期记录） ----
+        // ---- 子视图 2：媒体库「清单」（展示全部已挂载的不同媒体库源 + 全部 Emby 原生分类库网格，方便一键切换） ----
         if ("watchlist".equals(activeLibNav)) {
             content.addView(floatingTopNav);
-            List<Catalog.Item> watch = new ArrayList<>();
-            Set<String> seen = new HashSet<>();
-            for (Catalog.Item f : store.items("favorites")) {
-                if ((f.source.startsWith("emby:") || f.source.startsWith("cloud:"))
-                        && (activeMountFilter.isEmpty() || f.source.endsWith(":" + activeMountFilter))
-                        && seen.add(Catalog.titleKey(f.title))) {
-                    watch.add(f);
+            LinearLayout listBody = Ui.column(this);
+            listBody.setClipChildren(false);
+            listBody.setClipToPadding(false);
+            listBody.setPadding(Ui.dp(this, tv ? 32 : 14), Ui.dp(this, 8), Ui.dp(this, tv ? 32 : 14), Ui.dp(this, 32));
+            mainScroll = Ui.scroll(this, listBody);
+            content.addView(mainScroll, new LinearLayout.LayoutParams(-1, 0, 1));
+
+            int firstItemId = View.NO_ID;
+
+            // 1. 已挂载的不同媒体库服务器 / 网盘列表（可一键切换不同库或新增挂载）
+            TextView srvTitle = Ui.heading(this, "已挂载媒体库（" + mounts.size() + "）");
+            srvTitle.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), 0, Ui.dp(this, 10));
+            listBody.addView(srvTitle);
+
+            LinearLayout mountRow = Ui.row(this);
+            mountRow.setClipChildren(false);
+            mountRow.setClipToPadding(false);
+            mountRow.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 24), Ui.dp(this, 12));
+
+            Button allMountChip = Ui.chipOutline(this, "全部媒体库 (" + libraryItems.size() + ")", activeMountFilter.isEmpty(), () -> {
+                activeMountFilter = "";
+                activeLibraryCategory = "全部";
+                activeLibNav = "home";
+                library();
+            });
+            allMountChip.setId(View.generateViewId());
+            firstItemId = allMountChip.getId();
+            if (navFocusAnchor[0] != null) allMountChip.setNextFocusUpId(navFocusAnchor[0].getId());
+            mountRow.addView(allMountChip);
+
+            for (MediaLibraryManager.Mount m : mounts) {
+                int mCnt = 0;
+                for (Catalog.Item it : libraryItems) if (it.source.endsWith(":" + m.id)) mCnt++;
+                Button mChip = Ui.chipOutline(this, m.name + " · " + m.typeBadge() + " (" + mCnt + ")", m.id.equals(activeMountFilter), () -> {
+                    activeMountFilter = m.id;
+                    activeLibraryCategory = "全部";
+                    activeLibNav = "home";
+                    library();
+                });
+                if (navFocusAnchor[0] != null) mChip.setNextFocusUpId(navFocusAnchor[0].getId());
+                mountRow.addView(mChip);
+            }
+            Button addMountChip = Ui.softIcon(this, "plus", "挂载新媒体库", () -> editMountDialog(null, MediaLibraryManager.TYPE_EMBY));
+            if (navFocusAnchor[0] != null) addMountChip.setNextFocusUpId(navFocusAnchor[0].getId());
+            mountRow.addView(addMountChip);
+            listBody.addView(Ui.hScroll(this, mountRow));
+            listBody.addView(Ui.gap(this, 14));
+
+            // 2. 当前媒体库下的全部 Emby 原生分类库大网格（4 列 16:9 封面卡，一眼看全所有 20+ 个子库）
+            Map<String, String> viewCovers = new HashMap<>();
+            JSONArray savedViews = store.array(MediaLibraryManager.VIEWS_KEY);
+            for (int i = 0; i < savedViews.length(); i++) {
+                JSONObject vo = savedViews.optJSONObject(i);
+                if (vo != null) viewCovers.put(vo.optString("name"), vo.optString("cover"));
+            }
+            TextView libGridTitle = Ui.heading(this, activeMountLabel + " · 媒体库清单（共 " + byCategory.size() + " 个库）");
+            libGridTitle.setPadding(Ui.dp(this, 4), Ui.dp(this, 2), 0, Ui.dp(this, 12));
+            listBody.addView(libGridTitle);
+
+            int cols = tv ? 4 : 2;
+            LinearLayout gridRow = null;
+            int idx = 0;
+            for (Map.Entry<String, List<Catalog.Item>> entry : byCategory.entrySet()) {
+                if (idx % cols == 0) {
+                    gridRow = Ui.row(this);
+                    gridRow.setClipChildren(false);
+                    gridRow.setClipToPadding(false);
+                    LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(-1, -2);
+                    rlp.setMargins(0, 0, 0, Ui.dp(this, 18));
+                    listBody.addView(gridRow, rlp);
+                }
+                final String catName = entry.getKey();
+                List<Catalog.Item> catList = entry.getValue();
+                String cover = viewCovers.containsKey(catName) ? viewCovers.get(catName) : "";
+                View vCard = buildMediaCategoryCard(catName, catList.size(), cover, idx, () -> {
+                    activeLibraryCategory = catName;
+                    activeLibNav = "all";
+                    library();
+                });
+                LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, -2, 1);
+                clp.setMargins(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+                gridRow.addView(vCard, clp);
+                idx++;
+            }
+            if (gridRow != null) {
+                int rem = idx % cols;
+                if (rem != 0) {
+                    for (int k = rem; k < cols; k++) {
+                        LinearLayout.LayoutParams spacerLp = new LinearLayout.LayoutParams(0, 1, 1);
+                        spacerLp.setMargins(Ui.dp(this, 6), 0, Ui.dp(this, 6), 0);
+                        gridRow.addView(new View(this), spacerLp);
+                    }
                 }
             }
-            for (Catalog.Item r : buildLibraryResumeList()) {
-                if (seen.add(Catalog.titleKey(r.title))) watch.add(r);
-            }
-            shown.clear();
-            shown.addAll(watch);
-            createGrid();
-            list.setId(View.generateViewId());
-            wireRowDownFocus(floatingTopNav, list.getId());
-            if (navFocusAnchor[0] != null) list.setNextFocusUpId(navFocusAnchor[0].getId());
-            refresh();
-            status.setText(activeMountLabel + " · 清单（收藏与近期观看）· 共 " + shown.size() + " 部");
+
+            if (firstItemId != View.NO_ID) wireRowDownFocus(floatingTopNav, firstItemId);
+            status.setText(activeMountLabel + " · 清单 · 共 " + byCategory.size() + " 个媒体库");
             return;
         }
 
@@ -1650,27 +1727,32 @@ public final class MainActivity extends Activity {
         homeStage.addView(floatingTopNav, navLp);
         content.addView(homeStage, new LinearLayout.LayoutParams(-1, 0, 1));
 
-        // 0. 顶部 8 部最新 16:9 作品全屏海报舞台（严禁溢出，底部柔光自然托起「继续观看」4 张亮丽横图！）
+        // 0. 顶部 8 部最新 16:9 作品 100% 满屏海报轮播（按真实屏幕高度动态占满整屏 100%，首屏铺满全屏海报 + 底部「继续观看」！）
         List<Catalog.Item> heroPool = pickLibraryHeroItems(mountScoped, 8);
         if (libHeroIdx >= heroPool.size()) libHeroIdx = 0;
         final View[] heroDetailBtnHolder = {null};
         List<Catalog.Item> resumeList = buildLibraryResumeList();
         int firstBelowHeroId = View.NO_ID;
 
+        int screenH = getResources().getDisplayMetrics().heightPixels;
+        int screenW = getResources().getDisplayMetrics().widthPixels;
+        int stageH = tv ? screenH : Ui.dp(this, 360);
+        int cwCardW = tv ? Math.max(Ui.dp(this, 220), (screenW - Ui.dp(this, 56 + 48)) / 4) : Ui.dp(this, 186);
+        int cwCardH = cwCardW * 9 / 16;
+
         FrameLayout heroAndResumeStage = new FrameLayout(this);
         heroAndResumeStage.setClipChildren(true);
         heroAndResumeStage.setClipToPadding(true);
-        int stageH = Ui.dp(this, tv ? (resumeList.isEmpty() ? 420 : 532) : 340);
 
-        View heroBanner = buildLibraryHeroCarousel(heroPool, navFocusAnchor[0], heroDetailBtnHolder, !resumeList.isEmpty());
+        View heroBanner = buildLibraryHeroCarousel(heroPool, navFocusAnchor[0], heroDetailBtnHolder, !resumeList.isEmpty(), cwCardH);
         heroAndResumeStage.addView(heroBanner, new FrameLayout.LayoutParams(-1, -1));
 
-        // 1. 「继续观看」直接悬浮叠加在全屏海报底部柔光处（4 张 16:9 无边框亮图，与 EplayerX 完全同构！）
+        // 1. 「继续观看」严格固定高度贴合全屏海报最底端（绝不向上拉伸到顶部！）
         if (!resumeList.isEmpty()) {
             LinearLayout resumeOverlay = Ui.column(this);
             resumeOverlay.setClipChildren(false);
             resumeOverlay.setClipToPadding(false);
-            resumeOverlay.setPadding(Ui.dp(this, tv ? 28 : 12), 0, Ui.dp(this, tv ? 28 : 12), Ui.dp(this, 10));
+            resumeOverlay.setPadding(Ui.dp(this, tv ? 28 : 12), 0, Ui.dp(this, tv ? 28 : 12), Ui.dp(this, 14));
 
             TextView rTitle = Ui.label(this, "继续观看", tv ? 19 : 16, 0xFFFFFFFF);
             rTitle.setTypeface(null, android.graphics.Typeface.BOLD);
@@ -1681,22 +1763,22 @@ public final class MainActivity extends Activity {
             LinearLayout rRow = Ui.row(this);
             rRow.setClipChildren(false);
             rRow.setClipToPadding(false);
-            rRow.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 24), Ui.dp(this, 8));
+            rRow.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 24), Ui.dp(this, 8));
             for (Catalog.Item rItem : resumeList) {
-                View card = buildContinueWatchingCard(rItem);
+                View card = buildContinueWatchingCard(rItem, cwCardH);
                 if (firstBelowHeroId == View.NO_ID) {
                     card.setId(View.generateViewId());
                     firstBelowHeroId = card.getId();
                 }
                 if (heroDetailBtnHolder[0] != null) card.setNextFocusUpId(heroDetailBtnHolder[0].getId());
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, tv ? 218 : 186), -2);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(cwCardW, cwCardH);
                 lp.setMargins(0, 0, Ui.dp(this, 16), 0);
                 rRow.addView(card, lp);
             }
             HorizontalScrollView rScroll = Ui.hScroll(this, rRow);
             rScroll.setClipChildren(false);
             rScroll.setClipToPadding(false);
-            resumeOverlay.addView(rScroll);
+            resumeOverlay.addView(rScroll, new LinearLayout.LayoutParams(-1, cwCardH + Ui.dp(this, 16)));
 
             heroAndResumeStage.addView(resumeOverlay, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
         }
@@ -1953,7 +2035,7 @@ public final class MainActivity extends Activity {
     }
 
     /** EplayerX 风格 8 部最新作品 100% 全屏海报推荐轮播（严格裁剪绝不溢出、明亮通透大图、支持透明艺术字 Logo + 8 点指示器）。 */
-    private View buildLibraryHeroCarousel(List<Catalog.Item> heroPool, View topNavAnchor, View[] detailBtnOut, boolean hasResumeOverlay) {
+    private View buildLibraryHeroCarousel(List<Catalog.Item> heroPool, View topNavAnchor, View[] detailBtnOut, boolean hasResumeOverlay, int cwCardH) {
         FrameLayout hero = new FrameLayout(this);
         hero.setClipChildren(true);
         hero.setClipToPadding(true);
@@ -1968,7 +2050,7 @@ public final class MainActivity extends Activity {
         View vShade = new View(this);
         vShade.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x28090B10, 0x00090B10, 0x08090B10, 0x66090B10, 0xD8090B10, 0xFF090B10}));
+                new int[]{0x28090B10, 0x00090B10, 0x08090B10, 0x55090B10, 0xCC090B10, 0xFF090B10}));
         hero.addView(vShade, new FrameLayout.LayoutParams(-1, -1));
 
         View lShade = new View(this);
@@ -1977,12 +2059,12 @@ public final class MainActivity extends Activity {
                 new int[]{0x7A090B10, 0x2A090B10, 0x00090B10, 0x00090B10}));
         hero.addView(lShade, new FrameLayout.LayoutParams(-1, -1));
 
-        // 左侧作品信息 + 透明艺术字片名 Logo + 「ⓘ 详情」纯白胶囊 + 切图圆键（位于「继续观看」正上方）
+        // 左侧作品信息 + 透明艺术字片名 Logo + 「ⓘ 详情」纯白胶囊 + 切图圆键（精准悬停在「继续观看」上方）
         LinearLayout info = Ui.column(this);
         info.setClipChildren(false);
         info.setClipToPadding(false);
-        int bottomOffset = Ui.dp(this, Ui.tv(this) ? (hasResumeOverlay ? 196 : 44) : (hasResumeOverlay ? 148 : 28));
-        info.setPadding(Ui.dp(this, Ui.tv(this) ? 34 : 16), 0, Ui.dp(this, 26), bottomOffset);
+        int resumeBandPx = hasResumeOverlay ? (cwCardH + Ui.dp(this, 88)) : Ui.dp(this, 44);
+        info.setPadding(Ui.dp(this, Ui.tv(this) ? 34 : 16), 0, Ui.dp(this, 26), resumeBandPx);
 
         final ImageView heroLogoImg = new ImageView(this);
         heroLogoImg.setAdjustViewBounds(true);
@@ -2151,7 +2233,7 @@ public final class MainActivity extends Activity {
 
         if (heroPool.size() > 1) {
             FrameLayout.LayoutParams dplp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-            dplp.bottomMargin = Ui.dp(this, Ui.tv(this) ? (hasResumeOverlay ? 182 : 14) : (hasResumeOverlay ? 136 : 10));
+            dplp.bottomMargin = hasResumeOverlay ? (cwCardH + Ui.dp(this, 64)) : Ui.dp(this, 16);
             hero.addView(dotsPill, dplp);
         }
 
@@ -2258,8 +2340,8 @@ public final class MainActivity extends Activity {
         return out;
     }
 
-    /** 仿 EplayerX 「继续观看」16:9 纯净全幅亮丽阴影横卡（无外框、无大块黑遮罩，仅左下极简绿色进度时间）。 */
-    private View buildContinueWatchingCard(Catalog.Item item) {
+    /** 仿 EplayerX 「继续观看」16:9 纯净全幅亮丽阴影横卡（严格锁死精确高度，绝不向上拉伸，仅左下极简进度时间）。 */
+    private View buildContinueWatchingCard(Catalog.Item item, int cardHeightPx) {
         FrameLayout card = new FrameLayout(this);
         Ui.clipRound(card, 12);
         if (Build.VERSION.SDK_INT >= 21) card.setElevation(Ui.dp(this, 10));
@@ -2272,13 +2354,13 @@ public final class MainActivity extends Activity {
         img.setScaleType(ImageView.ScaleType.CENTER_CROP);
         String pic = !item.backdrop.isEmpty() ? item.backdrop : item.poster;
         if (!pic.isEmpty()) Images.loadHd(this, pic, img, 800, 450);
-        card.addView(img, new FrameLayout.LayoutParams(-1, Ui.dp(this, Ui.tv(this) ? 123 : 104)));
+        card.addView(img, new FrameLayout.LayoutParams(-1, cardHeightPx));
 
         View shade = new View(this);
         shade.setBackground(new android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
                 new int[]{0xB006080D, 0x2206080D, 0x0006080D, 0x0006080D}));
-        card.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+        card.addView(shade, new FrameLayout.LayoutParams(-1, cardHeightPx));
 
         String posText = "";
         long ms = item.resumeMs > 0 ? item.resumeMs : store.position(item.url);
@@ -2307,7 +2389,7 @@ public final class MainActivity extends Activity {
         fg.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
         rim.setBackground(fg);
         rim.setDuplicateParentStateEnabled(true);
-        card.addView(rim, new FrameLayout.LayoutParams(-1, -1));
+        card.addView(rim, new FrameLayout.LayoutParams(-1, cardHeightPx));
 
         card.setOnFocusChangeListener((v, focused) -> {
             if (Ui.tv(this)) {

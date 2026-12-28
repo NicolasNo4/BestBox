@@ -1,16 +1,16 @@
 {
-  "versionCode": 59,
-  "versionName": "3.6.0-tv",
-  "tag": "v3.6.0",
-  "apkName": "BestBox-v3.6.0-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.0/BestBox-v3.6.0-tv.apk",
-  "sha256": "1db49929389fed221b336b23daeacce910cf3cec1abed320f15c9d2441320b91",
-  "sizeBytes": 4380380,
+  "versionCode": 60,
+  "versionName": "3.6.1-tv",
+  "tag": "v3.6.1",
+  "apkName": "BestBox-v3.6.1-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.1/BestBox-v3.6.1-tv.apk",
+  "sha256": "c4ffd81883ecd8f1ca8da14d002f588b1595ee4f2f7054aadb1216521e9d3465",
+  "sizeBytes": 4381628,
   "publishedAt": "2026-12-28",
   "notes": [
-    "彻底修复 4K/Emby 播放严重卡顿根因：停止并发拉取 Emby 内封几十条 VTT 字幕阻塞视频流（改为 ExoPlayer 原生零开销解复用内封多国字幕，仅外挂侧车字幕按需加载）；关闭 MTK Android 11 易引发掉帧的强制 TV Tunneling；升级 128MB（25s~60s）抗波动大缓存 + 1.5s 极速快进起播",
-    "像素级对标 EplayerX 全屏沉浸媒体库：进入媒体库自动收起左侧边栏至 0dp（按左边缘/返回键随时呼出）、隐藏底部状态栏与右上时钟、实现 100% 满屏无边框视野",
-    "修复全屏轮播三大视觉缺陷：严格裁剪海报容器绝不再溢出透底到下方区域；严格筛选真实 16:9 横屏剧照（绝不再拿竖版海报强拉）；支持 Emby 原生 /Images/Logo 与 TMDB 透明艺术字片名 Logo 渲染",
-    "修复「继续观看」与「我的媒体」：继续观看 4 张 16:9 亮图自然叠加于明亮全屏海报底边，去除大块黑框；「我的媒体」纯展示 Emby 16:9 原生分类封面图，彻底消除文字重叠"
+    "修复「继续观看」缩略图上飞到顶部的布局 Bug（显式锁定 16:9 卡片与横向滚动条精确像素高度，贴合全屏海报最底端）",
+    "媒体库顶部轮播严格按电视真实分辨率动态铺满 100% 整屏高度（适配 TCL 240dpi 1280×720dp），首屏 100% 全屏海报 + 底部 4 张 16:9 继续观看卡片，向下滚动进入「我的媒体」",
+    "重构「清单」选项卡：展示全部已挂载的不同媒体库源（支持一键切换或新增挂载）与所有 Emby 原生分类库 4 列 16:9 网格总览，不再混放历史记录",
+    "作品详情页按真实屏幕高度动态下沉至 50% 起，彻底适配 240dpi 大屏电视，文字与按钮完整下移，仅选集卡片顶部轻露屏幕底边"
   ]
 }
