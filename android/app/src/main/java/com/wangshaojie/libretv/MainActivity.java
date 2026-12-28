@@ -2210,22 +2210,29 @@ public final class MainActivity extends Activity {
             }
         };
 
+        // 去除多余的上一张/下一张按钮：焦点停在「详情」按钮上时，直接按遥控器右键切下一张轮播海报、按左键切上一张（第 1 张按左键呼出左侧栏）！
         if (heroPool.size() > 1) {
-            Button prevSlide = Ui.softIcon(this, "retry", "切换上一部", () -> { libHeroIdx = (libHeroIdx - 1 + heroPool.size()) % heroPool.size(); renderSlide[0].run(); });
-            prevSlide.setText("");
-            prevSlide.setMinimumWidth(0); prevSlide.setMinWidth(0);
-            prevSlide.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
-            if (topNavAnchor != null) prevSlide.setNextFocusUpId(topNavAnchor.getId());
-            btnRow.addView(prevSlide, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
-
-            Button nextSlide = Ui.softIcon(this, "next", "下一部推荐", () -> { libHeroIdx = (libHeroIdx + 1) % heroPool.size(); renderSlide[0].run(); });
-            nextSlide.setText("");
-            nextSlide.setMinimumWidth(0); nextSlide.setMinWidth(0);
-            nextSlide.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
-            if (topNavAnchor != null) nextSlide.setNextFocusUpId(topNavAnchor.getId());
-            LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
-            nLp.leftMargin = Ui.dp(this, 8);
-            btnRow.addView(nextSlide, nLp);
+            detailBtn.setOnKeyListener((v, keyCode, event) -> {
+                if (event.getAction() != KeyEvent.ACTION_DOWN) return false;
+                if (keyCode == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                    libHeroIdx = (libHeroIdx + 1) % heroPool.size();
+                    renderSlide[0].run();
+                    return true;
+                }
+                if (keyCode == KeyEvent.KEYCODE_DPAD_LEFT) {
+                    if (libHeroIdx > 0) {
+                        libHeroIdx = (libHeroIdx - 1 + heroPool.size()) % heroPool.size();
+                        renderSlide[0].run();
+                        return true;
+                    }
+                    // 已在第一张轮播图时按左键，顺滑展开左侧主导航栏
+                    setDisneyNavExpanded(true);
+                    View navBtn = navigation.get("library");
+                    if (navBtn != null) navBtn.post(navBtn::requestFocus);
+                    return true;
+                }
+                return false;
+            });
         }
 
         info.addView(btnRow);

@@ -41,7 +41,8 @@ public final class DetailActivity extends Activity {
     private final Map<Integer, MediaScraper.EpisodeMeta> tmdbEpisodes = new HashMap<>();
     private TextView playPrimaryText, playSubText;
     private LinearLayout playHeroBtn;
-    private Button sourceDropBtn, routeDropBtn, favoriteBtn, moreBtn;
+    private Button sourceDropBtn, routeDropBtn;
+    private ImageButton favoriteBtn, moreBtn;
     private ScrollView scroll;
 
     private int savedScroll;
@@ -135,7 +136,7 @@ public final class DetailActivity extends Activity {
         LinearLayout topOverlay = Ui.row(this);
         topOverlay.setPadding(Ui.dp(this, tv ? 36 : 14), Ui.dp(this, tv ? 22 : 14), Ui.dp(this, tv ? 40 : 14), 0);
         int backSz = tv ? 42 : 38;
-        Button backBtn = floatingCircleIcon("back", "返回上一页", this::finish, backSz);
+        ImageButton backBtn = floatingCircleIcon("back", "返回上一页", this::finish, backSz);
         topOverlay.addView(backBtn, new LinearLayout.LayoutParams(Ui.dp(this, backSz), Ui.dp(this, backSz)));
         topOverlay.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
         if (tv) {
@@ -313,31 +314,42 @@ public final class DetailActivity extends Activity {
         return b;
     }
 
-    private Button floatingCircleIcon(String iconKey, String desc, Runnable action, int sizeDp) {
-        Button b = new Button(this);
-        b.setAllCaps(false);
-        b.setText("");
-        b.setMinWidth(Ui.dp(this, sizeDp));
-        b.setMinHeight(Ui.dp(this, sizeDp));
-        b.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
-        final NavIcon icon = new NavIcon(iconKey, Ui.dp(this, 19), 0xFFF5F5F7);
-        icon.setBounds(0, 0, Ui.dp(this, 19), Ui.dp(this, 19));
-        b.setCompoundDrawables(icon, null, null, null);
-        b.setGravity(Gravity.CENTER);
+    private ImageButton floatingCircleIcon(String iconKey, String desc, Runnable action, int sizeDp) {
+        ImageButton b = new ImageButton(this);
+        b.setScaleType(ImageView.ScaleType.CENTER);
+        b.setPadding(0, 0, 0, 0);
+        final NavIcon icon = new NavIcon(iconKey, Ui.dp(this, 20), 0xFFF5F5F7);
+        b.setImageDrawable(icon);
         b.setTag(icon);
         b.setContentDescription(desc);
+
+        GradientDrawable focusedCircle = new GradientDrawable();
+        focusedCircle.setShape(GradientDrawable.OVAL);
+        focusedCircle.setColor(0xFFFFFFFF);
+        GradientDrawable pressedCircle = new GradientDrawable();
+        pressedCircle.setShape(GradientDrawable.OVAL);
+        pressedCircle.setColor(0xFFD8DEE9);
+        GradientDrawable restCircle = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x38FFFFFF, 0x1EFFFFFF});
+        restCircle.setShape(GradientDrawable.OVAL);
+        restCircle.setStroke(Ui.dp(this, 1), 0x4CFFFFFF);
+
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
-        bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, 0xFFD8DEE9, 0, 0, 999));
-        bg.addState(new int[]{}, Ui.glassRect(this, 0x33FFFFFF, 0x1AFFFFFF, 0x44FFFFFF, 1, 999));
+        bg.addState(new int[]{android.R.attr.state_focused}, focusedCircle);
+        bg.addState(new int[]{android.R.attr.state_pressed}, pressedCircle);
+        bg.addState(new int[]{}, restCircle);
         b.setBackground(bg);
         Ui.focusable(b, this);
-        Ui.plain(b);
+        if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
         b.setOnClickListener(v -> action.run());
         b.setOnFocusChangeListener((v, focused) -> {
             Object t = v.getTag();
-            if (t instanceof NavIcon) ((NavIcon) t).setColor(focused ? Ui.ON_WHITE : 0xFFF5F5F7);
-            if (Ui.tv(this)) Ui.scale(v, focused ? 1.06f : 1f);
+            if (t instanceof NavIcon) {
+                ((NavIcon) t).setColor(focused ? Ui.ON_WHITE : 0xFFF5F5F7);
+                v.invalidate();
+            }
+            if (Ui.tv(this)) Ui.focusLift(v, focused, 1.08f);
         });
         return b;
     }
@@ -916,18 +928,21 @@ public final class DetailActivity extends Activity {
         episodeBox.addView(hScroll);
     }
 
-    /** 仿 Infuse 16:9 宽幅单集剧照预览卡（剧照/背景 + 集数角标 + 续播标记 + 标题与副标题）。 */
+    /** 仿 EplayerX / Infuse 16:9 纯净无边框阴影剧集预览卡（去除外层透明框，与外部海报墙完全统一）。 */
     private View buildEpisode16x9Card(Catalog.Item ep, int idx, boolean isCurrent, int widthDp, Runnable onClick) {
         LinearLayout card = Ui.column(this);
-        card.setBackground(Ui.focus());
-        card.setPadding(Ui.dp(this, 5), Ui.dp(this, 5), Ui.dp(this, 5), Ui.dp(this, 10));
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
+        card.setBackground(null);
+        card.setPadding(Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 2), Ui.dp(this, 4));
         Ui.focusable(card, this);
         card.setClickable(true);
         card.setOnClickListener(v -> onClick.run());
 
         int hPx = Ui.dp(this, widthDp * 9 / 16);
         FrameLayout thumbBox = new FrameLayout(this);
-        Ui.clipRound(thumbBox, 10);
+        Ui.clipRound(thumbBox, 12);
+        if (Build.VERSION.SDK_INT >= 21) thumbBox.setElevation(Ui.dp(this, 10));
         thumbBox.setBackgroundColor(0xFF151924);
 
         MediaScraper.EpisodeMeta tmdbEp = tmdbEpisodes.get(idx + 1);
@@ -969,6 +984,20 @@ public final class DetailActivity extends Activity {
             thumbBox.addView(posTag, plp);
         }
 
+        // 仅聚焦时浮现柔和白光晕，常态零边框
+        View rim = new View(this);
+        StateListDrawable fg = new StateListDrawable();
+        GradientDrawable fRim = new GradientDrawable();
+        fRim.setColor(0x00000000);
+        fRim.setCornerRadius(Ui.dp(this, 12));
+        fRim.setStroke(Ui.dp(this, 2), 0xE6FFFFFF);
+        fg.addState(new int[]{android.R.attr.state_focused}, fRim);
+        fg.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
+        rim.setBackground(fg);
+        rim.setDuplicateParentStateEnabled(true);
+        thumbBox.setDuplicateParentStateEnabled(true);
+        thumbBox.addView(rim, new FrameLayout.LayoutParams(-1, -1));
+
         card.addView(thumbBox, new LinearLayout.LayoutParams(-1, hPx));
 
         // 标题（优先 TMDB 真实分集名，如「范闲脱胎换骨」）+ 两行单集简介
@@ -977,7 +1006,7 @@ public final class DetailActivity extends Activity {
         t.setTypeface(null, Typeface.BOLD);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
-        t.setPadding(Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6), 0);
+        t.setPadding(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), 0);
         card.addView(t);
 
         String epDesc = (tmdbEp != null && !tmdbEp.overview.isEmpty()) ? tmdbEp.overview
@@ -987,10 +1016,15 @@ public final class DetailActivity extends Activity {
         TextView sub = Ui.label(this, epDesc, 11, Ui.MUTED);
         sub.setMaxLines(2);
         sub.setEllipsize(TextUtils.TruncateAt.END);
-        sub.setPadding(Ui.dp(this, 6), Ui.dp(this, 3), Ui.dp(this, 6), 0);
+        sub.setPadding(Ui.dp(this, 4), Ui.dp(this, 3), Ui.dp(this, 4), 0);
         card.addView(sub);
 
-        card.setOnFocusChangeListener((v, focused) -> { if (Ui.tv(this)) Ui.scale(v, focused ? 1.045f : 1f); });
+        card.setOnFocusChangeListener((v, focused) -> {
+            if (Ui.tv(this)) {
+                Ui.focusLift(v, focused, 1.06f);
+                if (Build.VERSION.SDK_INT >= 21) thumbBox.setElevation(Ui.dp(this, focused ? 22 : 10));
+            }
+        });
         return card;
     }
 

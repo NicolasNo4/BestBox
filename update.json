@@ -1,16 +1,17 @@
 {
-  "versionCode": 60,
-  "versionName": "3.6.1-tv",
-  "tag": "v3.6.1",
-  "apkName": "BestBox-v3.6.1-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.1/BestBox-v3.6.1-tv.apk",
-  "sha256": "c4ffd81883ecd8f1ca8da14d002f588b1595ee4f2f7054aadb1216521e9d3465",
-  "sizeBytes": 4381628,
+  "versionCode": 61,
+  "versionName": "3.6.2-tv",
+  "tag": "v3.6.2",
+  "apkName": "BestBox-v3.6.2-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.2/BestBox-v3.6.2-tv.apk",
+  "sha256": "398c4fb0fa1b20c2a5058e5a52309070f3d7d3f99f077b912551f4e09d3f33c3",
+  "sizeBytes": 4386529,
   "publishedAt": "2026-12-28",
   "notes": [
-    "修复「继续观看」缩略图上飞到顶部的布局 Bug（显式锁定 16:9 卡片与横向滚动条精确像素高度，贴合全屏海报最底端）",
-    "媒体库顶部轮播严格按电视真实分辨率动态铺满 100% 整屏高度（适配 TCL 240dpi 1280×720dp），首屏 100% 全屏海报 + 底部 4 张 16:9 继续观看卡片，向下滚动进入「我的媒体」",
-    "重构「清单」选项卡：展示全部已挂载的不同媒体库源（支持一键切换或新增挂载）与所有 Emby 原生分类库 4 列 16:9 网格总览，不再混放历史记录",
-    "作品详情页按真实屏幕高度动态下沉至 50% 起，彻底适配 240dpi 大屏电视，文字与按钮完整下移，仅选集卡片顶部轻露屏幕底边"
+    "新增 EplayerX 级 4 线程并发 HTTP Range 预读加速引擎（ParallelRangeDataSource）：针对跨境/长延迟 Emby 与 4K 杜比视界直连，4 路并发拉取 2MB 分片、边下边读（32KB 实时唤醒）、内存封顶 24MB，突破单连接 22Mbps 上限至 80~120Mbps 彻底告别几秒一缓冲",
+    "优化播放页返回键逻辑（直播电视台、点播与媒体库统一）：控件显示时按返回键优先收起控件，控件已隐藏时再按返回立即退出播放器并释放资源",
+    "彻底修复作品详情页左上角返回图标与播放器中央播放/暂停图标在聚焦时缺失或偏移的问题（全部圆形图标按钮重构为原生 ImageButton + ScaleType.CENTER + OVAL 正圆）",
+    "媒体库全屏海报轮播去除多余翻页按钮：聚焦「详情」时直接按遥控器右键切下一张轮播海报、按左键切上一张（首张按左键展开左侧导航栏）",
+    "作品详情页底部剧集/正片 16:9 预览卡片去除外层透明灰框，改为与外部海报墙完全一致的纯净无边框立体阴影卡片"
   ]
 }

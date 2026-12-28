@@ -81,11 +81,12 @@ public final class PlayerActivity extends Activity {
     private TextView title, wallClock, status, osd, clock, failoverBanner, focusCaption;
     private TextView livePill, ipv6Pill, routePill, qualityPill, hdrPill, codecPill, audioPill;
     private SeekBar seek;
-    private Button playButton, prevButton, nextButton, rewindBtn, forwardBtn, listButton, audioButton, subtitleButton, routeButton, settingsButton, speedButton, favButton;
-    private Button retryButton, lineButton, titleBack, fullscreenButton;
+    private View playButton, prevButton, nextButton, rewindBtn, forwardBtn, listButton, audioButton, subtitleButton, routeButton, settingsButton;
+    private Button speedButton, favButton;
+    private View retryButton, lineButton, titleBack, fullscreenButton;
     private LinearLayout tvProgRow, tvButtonRow, liveBadgeRow;
     private TextView liveBadgeText, tvTip, remainClock;
-    private final List<Button> tvButtons = new ArrayList<>();
+    private final List<View> tvButtons = new ArrayList<>();
     private String detectedTechInfo = "";
 
     private long durationMs;
@@ -520,30 +521,20 @@ public final class PlayerActivity extends Activity {
         tvButtons.clear();
         for (int n = 0; n < bar.getChildCount(); n++) {
             View child = bar.getChildAt(n);
-            if (child instanceof Button) tvButtons.add((Button) child);
+            if (child instanceof Button || child instanceof ImageButton) tvButtons.add(child);
         }
     }
 
-    /** Infuse 风格极简圆形玻璃图标按钮：精确正圆（无 Material Button 隐性 minWidth 拉伸），图标像素级居中。 */
-    private Button infuseCircle(String key, String tipLabel, Runnable run, int sizeDp, boolean hero) {
-        Button b = new Button(this);
-        b.setAllCaps(false);
-        b.setText("");
-        b.setIncludeFontPadding(false);
-        b.setMinimumWidth(0);
-        b.setMinimumHeight(0);
-        b.setMinWidth(0);
-        b.setMinHeight(0);
+    /** Infuse 风格极简圆形玻璃图标按钮：改用原生 ImageButton + ScaleType.CENTER + OVAL 背景，图标 100% 像素级居中、聚焦永不消失！ */
+    private ImageButton infuseCircle(String key, String tipLabel, Runnable run, int sizeDp, boolean hero) {
+        ImageButton b = new ImageButton(this);
+        b.setScaleType(ImageView.ScaleType.CENTER);
+        b.setPadding(0, 0, 0, 0);
         int sizePx = Ui.dp(this, sizeDp);
         int iconDp = hero ? 24 : 20;
         int iconPx = Ui.dp(this, iconDp);
-        int hPad = Math.max(0, (sizePx - iconPx) / 2);
-        b.setPadding(hPad, 0, hPad, 0);
         final NavIcon icon = new NavIcon(key, iconPx, 0xFFF5F5F7);
-        icon.setBounds(0, 0, iconPx, iconPx);
-        b.setCompoundDrawables(icon, null, null, null);
-        b.setCompoundDrawablePadding(0);
-        b.setGravity(Gravity.CENTER);
+        b.setImageDrawable(icon);
         b.setTag(icon);
 
         GradientDrawable focusedCircle = new GradientDrawable();
@@ -628,17 +619,12 @@ public final class PlayerActivity extends Activity {
         return b;
     }
 
-    private Button circleIcon(String key, String label, Runnable run, int sizeDp) {
-        Button b = new Button(this);
-        b.setAllCaps(false);
-        b.setText("");
-        b.setMinWidth(Ui.dp(this, sizeDp));
-        b.setMinHeight(Ui.dp(this, sizeDp));
-        b.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+    private ImageButton circleIcon(String key, String label, Runnable run, int sizeDp) {
+        ImageButton b = new ImageButton(this);
+        b.setScaleType(ImageView.ScaleType.CENTER);
+        b.setPadding(0, 0, 0, 0);
         final NavIcon icon = new NavIcon(key, Ui.dp(this, 20), 0xFFF5F5F7);
-        icon.setBounds(0, 0, Ui.dp(this, 20), Ui.dp(this, 20));
-        b.setCompoundDrawables(icon, null, null, null);
-        b.setGravity(Gravity.CENTER);
+        b.setImageDrawable(icon);
         b.setTag(icon);
         StateListDrawable bg = new StateListDrawable();
         bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
@@ -650,7 +636,10 @@ public final class PlayerActivity extends Activity {
         b.setOnClickListener(v -> run.run());
         b.setOnFocusChangeListener((v, focused) -> {
             Object tag = v.getTag();
-            if (tag instanceof NavIcon) ((NavIcon) tag).setColor(focused ? 0xFF0A0C12 : 0xFFF5F5F7);
+            if (tag instanceof NavIcon) {
+                ((NavIcon) tag).setColor(focused ? 0xFF0A0C12 : 0xFFF5F5F7);
+                v.invalidate();
+            }
             if (Ui.tv(this)) Ui.scale(v, focused ? 1.06f : 1f);
         });
         if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
@@ -835,9 +824,10 @@ public final class PlayerActivity extends Activity {
         int sz = Ui.dp(this, Ui.tv(this) ? 24 : 20);
         int col = (Ui.tv(this) && playButton.isFocused()) ? 0xFF0A0C12 : 0xFFF5F5F7;
         NavIcon icon = new NavIcon(playing ? "pause" : "play", sz, col);
-        icon.setBounds(0, 0, sz, sz);
         playButton.setTag(icon);
-        playButton.setCompoundDrawables(icon, null, null, null);
+        if (playButton instanceof ImageButton) {
+            ((ImageButton) playButton).setImageDrawable(icon);
+        }
         playButton.setContentDescription(playing ? "暂停播放" : "继续播放");
         playButton.invalidate();
         if (Ui.tv(this) && playButton.isFocused() && focusCaption != null) {
@@ -943,15 +933,19 @@ public final class PlayerActivity extends Activity {
         String ua = headers.remove("User-Agent");
         int connMs = item.live ? 7000 : 10000;
         int readMs = item.live ? 9000 : 15000;
-        DefaultHttpDataSource.Factory http = new DefaultHttpDataSource.Factory()
-                .setUserAgent(ua == null ? Net.BROWSER_UA : ua)
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(connMs)
-                .setReadTimeoutMs(readMs)
-                .setDefaultRequestProperties(headers);
         MediaItem.Builder media = new MediaItem.Builder().setUri(activeUrl);
         String path = activeUrl.toLowerCase(Locale.ROOT).split("\\?")[0];
+        boolean isHlsOrDash = path.endsWith(".m3u8") || path.endsWith(".mpd");
         if (path.endsWith(".m3u8")) media.setMimeType(MimeTypes.APPLICATION_M3U8);
+        // 点播 / Emby / 网盘大码率直连流启用 4 线程并发 HTTP Range 预读加速（突破海外/高 RTT 单连接 22Mbps 上限）
+        androidx.media3.datasource.DataSource.Factory netFactory = (!item.live && !isHlsOrDash)
+                ? new ParallelRangeDataSource.Factory(ua == null ? Net.BROWSER_UA : ua, headers, connMs, readMs)
+                : new DefaultHttpDataSource.Factory()
+                        .setUserAgent(ua == null ? Net.BROWSER_UA : ua)
+                        .setAllowCrossProtocolRedirects(true)
+                        .setConnectTimeoutMs(connMs)
+                        .setReadTimeoutMs(readMs)
+                        .setDefaultRequestProperties(headers);
         // 仅挂载真正的外挂侧车字幕（内封 MKV/MP4 多国字幕由 ExoPlayer 原生零开销解复用，绝不并发拉取数十条 Emby 服务端转码 VTT 阻塞 4K 视频流！）
         if (!item.live && item.subtitles != null && !item.subtitles.isEmpty()) {
             List<MediaItem.SubtitleConfiguration> subConfigs = new ArrayList<>();
@@ -970,7 +964,7 @@ public final class PlayerActivity extends Activity {
             if (!subConfigs.isEmpty()) media.setSubtitleConfigurations(subConfigs);
         }
         DefaultExtractorsFactory extractors = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
-        MediaSource source = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http), extractors)
+        MediaSource source = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, netFactory), extractors)
                 .createMediaSource(media.build());
 
         ExoPlayer p = ensurePlayer();
@@ -1279,7 +1273,7 @@ public final class PlayerActivity extends Activity {
         if (!Ui.tv(this)) return;
         boolean canSeek = seek != null && tvProgRow != null && tvProgRow.getVisibility() == View.VISIBLE;
         if (canSeek && requestTvFocus(seek)) return;
-        Button primaryBtn = (playButton != null && playButton.getVisibility() == View.VISIBLE) ? playButton : listButton;
+        View primaryBtn = (playButton != null && playButton.getVisibility() == View.VISIBLE) ? playButton : listButton;
         if (requestTvFocus(primaryBtn)) return;
         ui.post(() -> { if (!(canSeek && requestTvFocus(seek))) requestTvFocus(primaryBtn); });
     }
@@ -1468,9 +1462,10 @@ public final class PlayerActivity extends Activity {
     private void updateFullscreenButton() {
         if (fullscreenButton == null) return;
         NavIcon icon = new NavIcon(fullscreen ? "exitfullscreen" : "fullscreen", Ui.dp(this, 20), 0xFFF1F3F4);
-        icon.setBounds(0, 0, Ui.dp(this, 20), Ui.dp(this, 20));
         fullscreenButton.setTag(icon);
-        fullscreenButton.setCompoundDrawables(icon, null, null, null);
+        if (fullscreenButton instanceof ImageButton) {
+            ((ImageButton) fullscreenButton).setImageDrawable(icon);
+        }
         fullscreenButton.setContentDescription(fullscreen ? "退出全屏" : "全屏");
     }
 
@@ -2204,11 +2199,12 @@ public final class PlayerActivity extends Activity {
             return super.dispatchKeyEvent(event);
         }
 
-        // 返回键统一处理：杜绝后台播放与重复按返回键
+        // 返回键统一处理：控件显示时先关闭控件（直播与点播/媒体库均适用）；控件已隐藏时立即停止播放并退出，绝不后台残留
         if (eventCode == KeyEvent.KEYCODE_BACK || eventCode == KeyEvent.KEYCODE_ESCAPE) {
             if (eventAction == KeyEvent.ACTION_DOWN) return true;
             if (eventAction == KeyEvent.ACTION_UP) {
                 if (fullscreen) { exitFullscreen(); return true; }
+                if (panelVisible() && !locked) { hidePanel(); return true; }
                 exitPlayback();
                 return true;
             }
@@ -2335,7 +2331,7 @@ public final class PlayerActivity extends Activity {
     private boolean moveFocusDown() {
         View f = focused();
         if (f == null) return false;
-        Button primaryBtn = (playButton != null && playButton.getVisibility() == View.VISIBLE) ? playButton : listButton;
+        View primaryBtn = (playButton != null && playButton.getVisibility() == View.VISIBLE) ? playButton : listButton;
         if (f == titleBack) {
             if (seek != null && tvProgRow != null && tvProgRow.getVisibility() == View.VISIBLE && seek.requestFocus()) return true;
             if (primaryBtn != null && primaryBtn.requestFocus()) return true;
@@ -2391,7 +2387,9 @@ public final class PlayerActivity extends Activity {
     }
 
     @Override public void onBackPressed() {
+        if (isPopoverVisible()) { dismissPopover(); return; }
         if (fullscreen) { exitFullscreen(); return; }
+        if (panelVisible() && !locked) { hidePanel(); return; }
         exitPlayback();
     }
 
