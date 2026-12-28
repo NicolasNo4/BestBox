@@ -1663,9 +1663,14 @@ public final class MainActivity extends Activity {
     private void openScraperSettings() {
         LinearLayout fields = Ui.column(this);
         Ui.padding(fields, 8);
-        fields.addView(Ui.label(this, "配置 TMDB API Key 可获得最精准的中文海报、评分与剧情简介；留空时会自动使用免 Key 豆瓣刮削。", 13, Ui.MUTED));
+        boolean hasBuiltIn = BuildConfig.DEFAULT_TMDB_API_KEY != null && !BuildConfig.DEFAULT_TMDB_API_KEY.isEmpty();
+        fields.addView(Ui.label(this,
+                hasBuiltIn
+                        ? "已内置 TMDB 原画刮削 Key（支持 4K 无字 16:9 横屏大海报、中文透明艺术字片名 Logo 与每集独立剧照）。留空即使用内置 Key，也可填写你自己的 Key 覆盖。"
+                        : "配置 TMDB API Key 可获得 4K 无字横屏大海报、艺术字片名 Logo 与每集独立剧照；留空时会自动使用免 Key 豆瓣刮削。",
+                13, Ui.MUTED));
         fields.addView(Ui.gap(this, 10));
-        EditText keyEd = Ui.input(this, "TMDB API Key（可选，留空自动用豆瓣）");
+        EditText keyEd = Ui.input(this, hasBuiltIn ? "留空使用内置 TMDB Key（或输入自定义 Key）" : "TMDB API Key（可选，留空自动用豆瓣）");
         keyEd.setText(store.object("preferences").optString(MediaScraper.PREF_TMDB_KEY, ""));
         fields.addView(keyEd);
         UiDialog.form(this, "Infuse 刮削设置", fields, "取消", "保存", () -> {

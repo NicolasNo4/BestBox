@@ -22,15 +22,21 @@ final class Images {
         protected int sizeOf(String key,Bitmap value){return value.getByteCount();}
     };
     private static final Map<String,List<WeakReference<ImageView>>> pending=new HashMap<>();
-    static void load(Context context,String url,ImageView view){
-        loadSized(context,url,view,400,600,false);
-    }
-
     /** 高清全屏横幅/海报加载（最高 1920×1080 ARGB_8888 真彩，不做 400×600 压缩，自动把豆瓣小图升级为高清大图）。 */
     static void loadHd(Context context,String url,ImageView view,int maxW,int maxH){
         if(url==null||url.isEmpty())return;
         String upgraded=upgradeHighResUrl(url);
-        loadSized(context,upgraded,view,maxW,maxH,true);
+        loadSized(context,upgraded,view,maxW,maxH,true,null);
+    }
+
+    /** 透明 PNG 艺术字片名 Logo 加载（强制 ARGB_8888 保留完整 Alpha 透明通道，加载成功后回调切换显示）。 */
+    static void loadLogo(Context context,String url,ImageView view,Runnable onLoaded){
+        if(url==null||url.isEmpty())return;
+        loadSized(context,url,view,900,360,true,onLoaded);
+    }
+
+    static void load(Context context,String url,ImageView view){
+        loadSized(context,url,view,400,600,false,null);
     }
 
     static String upgradeHighResUrl(String url){
@@ -44,20 +50,20 @@ final class Images {
         return url;
     }
 
-    private static void loadSized(Context context,String url,ImageView view,int maxW,int maxH,boolean hd){
+    private static void loadSized(Context context,String url,ImageView view,int maxW,int maxH,boolean hd,Runnable onLoaded){
         if(url==null||url.isEmpty())return;
         String cacheKey=(hd?"hd:":"")+url;
-        if(cacheKey.equals(view.getTag())&&view.getDrawable()!=null)return;
+        if(cacheKey.equals(view.getTag())&&view.getDrawable()!=null){if(onLoaded!=null)onLoaded.run();return;}
         view.setTag(cacheKey);
         if(Catalog.httpUrl(url,null)==null){if(!hd)view.setImageDrawable(null);return;}
-        Bitmap cached=memory.get(cacheKey);if(cached!=null){view.setImageBitmap(cached);return;}
+        Bitmap cached=memory.get(cacheKey);if(cached!=null){view.setImageBitmap(cached);if(onLoaded!=null)onLoaded.run();return;}
         if(!hd)view.setImageDrawable(null);
         synchronized(pending){List<WeakReference<ImageView>> waiting=pending.get(cacheKey);if(waiting!=null){waiting.add(new WeakReference<>(view));return;}waiting=new ArrayList<>();waiting.add(new WeakReference<>(view));pending.put(cacheKey,waiting);}
         File dir=new File(context.getApplicationContext().getCacheDir(),"posters");
         pool.execute(()->{Bitmap bitmap=null;try{dir.mkdirs();File file=new File(dir,hash(url));if(!file.exists()){
             byte[] bytes=download(url,hd?8*1024*1024:3*1024*1024);File temp=new File(dir,file.getName()+".tmp");try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);}if(!temp.renameTo(file))temp.delete();trim(dir);
         }BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),bounds);BitmapFactory.Options options=new BitmapFactory.Options();options.inPreferredConfig=hd?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;options.inSampleSize=1;while(bounds.outWidth/options.inSampleSize>maxW||bounds.outHeight/options.inSampleSize>maxH)options.inSampleSize*=2;bitmap=BitmapFactory.decodeFile(file.getPath(),options);if(bitmap!=null)memory.put(cacheKey,bitmap);else file.delete();
-        }catch(Exception ignored){}catch(OutOfMemoryError e){memory.evictAll();}final Bitmap result=bitmap;main.post(()->{List<WeakReference<ImageView>> views;synchronized(pending){views=pending.remove(cacheKey);}if(views!=null)for(WeakReference<ImageView> ref:views){ImageView target=ref.get();if(target!=null&&cacheKey.equals(target.getTag())&&result!=null)target.setImageBitmap(result);}});});
+        }catch(Exception ignored){}catch(OutOfMemoryError e){memory.evictAll();}final Bitmap result=bitmap;main.post(()->{List<WeakReference<ImageView>> views;synchronized(pending){views=pending.remove(cacheKey);}if(views!=null)for(WeakReference<ImageView> ref:views){ImageView target=ref.get();if(target!=null&&cacheKey.equals(target.getTag())&&result!=null){target.setImageBitmap(result);if(onLoaded!=null)onLoaded.run();}}});});
     }
     private static byte[] download(String address,int maxBytes)throws Exception{
         for(int hop=0;hop<5;hop++){if(Catalog.httpUrl(address,null)==null)throw new IOException("Invalid image URL");Response response=attempt(address,maxBytes);if(response.location!=null){address=response.location;continue;}return response.data;}

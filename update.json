@@ -1,14 +1,16 @@
 {
-  "versionCode": 55,
-  "versionName": "3.2.2-tv",
-  "tag": "v3.2.2",
-  "apkName": "BestBox-v3.2.2-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.2.2/BestBox-v3.2.2-tv.apk",
-  "sha256": "7df77540b1afede414a2027b5229eb0e7730e46f6714e28ee11ecf3973090123",
-  "sizeBytes": 4352056,
+  "versionCode": 56,
+  "versionName": "3.3.0-tv",
+  "tag": "v3.3.0",
+  "apkName": "BestBox-v3.3.0-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.3.0/BestBox-v3.3.0-tv.apk",
+  "sha256": "45bfaeab9cc6b66f65b2e73aa43d63b03cf876b63dc1c2077d3b5b46afc84f29",
+  "sizeBytes": 4354028,
   "publishedAt": "2026-12-28",
   "notes": [
-    "修复电视台点击「各地卫视」「地方频道」等分类胶囊时焦点跳回并弹出左侧分类栏的问题（改为原地刷新选中态，焦点稳稳停留在当前分类）",
-    "优化全屏海报详情页构图：标题、简介、播放及片源下拉按钮整体下沉至屏幕下方 3/4 处，上半 60% 完整透出高清大海报，选集卡片下移至底部自然露边、按向下键平滑滚动浏览"
+    "全新 TMDB 原画级全屏视觉引擎：自动拉取 TMDB 4K 无字 16:9 横屏大海报（original）并真彩 ARGB_8888 渲染，彻底媲美 Infuse / 网易爆米花",
+    "新增 TMDB 中文/英文透明 PNG 艺术字片名 Logo（自动替换详情页普通白字标题），同步展示 TMDB 评分徽标",
+    "新增剧集每集独立 TMDB 16:9 高清剧照、真实分集标题、单集时长与分集简介，底部横向剧集卡片焕然一新",
+    "支持通过本地构建配置安全预置默认 TMDB API Key（源码不含明文密钥），亦可在「媒体库 → 刮削设置」随时覆盖"
   ]
 }

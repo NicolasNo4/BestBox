@@ -34,9 +34,11 @@ public final class DetailActivity extends Activity {
     private Catalog.Item item;
     private String hintEpisodeUrl = "", hintEpisodeTitle = "";
 
-    private ImageView backdropView;
+    private ImageView backdropView, titleLogoView;
     private LinearLayout body, episodeBox, ratingRow;
     private TextView state, titleView, metaLineView, synopsisView, clockView;
+    private String tmdbRating = "";
+    private final Map<Integer, MediaScraper.EpisodeMeta> tmdbEpisodes = new HashMap<>();
     private TextView playPrimaryText, playSubText;
     private LinearLayout playHeroBtn;
     private Button sourceDropBtn, routeDropBtn, favoriteBtn, moreBtn;
@@ -159,8 +161,16 @@ public final class DetailActivity extends Activity {
         heroRow.setClipChildren(false);
         heroRow.setClipToPadding(false);
 
-        // 左栏：超大标题 + 元数据行 + 精简 3 行剧情简介
+        // 左栏：TMDB 透明艺术字片名 Logo（加载成功后自动替换普通文字标题）+ 元数据行 + 精简 3 行剧情简介
         LinearLayout left = Ui.column(this);
+        titleLogoView = new ImageView(this);
+        titleLogoView.setAdjustViewBounds(true);
+        titleLogoView.setScaleType(ImageView.ScaleType.FIT_START);
+        titleLogoView.setMaxHeight(Ui.dp(this, tv ? 90 : 62));
+        titleLogoView.setMaxWidth(Ui.dp(this, tv ? 420 : 260));
+        titleLogoView.setVisibility(View.GONE);
+        left.addView(titleLogoView, new LinearLayout.LayoutParams(-2, -2));
+
         titleView = Ui.label(this, item.title, tv ? 38 : 26, 0xFFFFFFFF);
         titleView.setTypeface(null, Typeface.BOLD);
         titleView.setMaxLines(2);
@@ -368,20 +378,48 @@ public final class DetailActivity extends Activity {
         if (backdropView != null && !bgUrl.isEmpty()) {
             Images.loadHd(this, bgUrl, backdropView, 1920, 1080);
         }
-        // 若还没有 16:9 横屏高清剧照背景，后台自动从 TMDB 原画 / 豆瓣 16:9 高清剧照库拉取升级，彻底告别竖版小图拉伸模糊
-        if (film.backdrop.isEmpty() && !backdropFetchStarted && !film.title.isEmpty()) {
+        // 后台拉取 TMDB 4K 无字 16:9 横幅 + 透明艺术字片名 Logo + TMDB 评分 + 剧集每集独立剧照简介
+        if (!backdropFetchStarted && !film.title.isEmpty()) {
             backdropFetchStarted = true;
             final String qTitle = film.title;
             final String qYear = film.year;
-            final boolean isTv = film.category.contains("剧") || "series".equals(film.group);
+            final boolean isTv = film.category.contains("剧") || film.category.contains("综艺")
+                    || film.category.contains("动漫") || "series".equals(film.group);
             worker.execute(() -> {
-                String hdUrl = MediaScraper.fetchHdBackdrop(store, qTitle, qYear, isTv);
-                if (hdUrl != null && !hdUrl.isEmpty()) {
-                    runOnUiThread(() -> {
-                        if (isFinishing() || isDestroyed() || backdropView == null) return;
-                        item.backdrop = hdUrl;
-                        Images.loadHd(DetailActivity.this, hdUrl, backdropView, 1920, 1080);
-                    });
+                MediaScraper.TmdbArtwork art = MediaScraper.fetchRichArtwork(store, qTitle, qYear, isTv);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    if (!art.backdrop.isEmpty() && backdropView != null) {
+                        item.backdrop = art.backdrop;
+                        Images.loadHd(DetailActivity.this, art.backdrop, backdropView, 1920, 1080);
+                    }
+                    if (!art.logo.isEmpty() && titleLogoView != null) {
+                        Images.loadLogo(DetailActivity.this, art.logo, titleLogoView, () -> {
+                            if (titleLogoView != null) titleLogoView.setVisibility(View.VISIBLE);
+                            if (titleView != null) titleView.setVisibility(View.GONE);
+                        });
+                    }
+                    if (!art.rating.isEmpty()) {
+                        tmdbRating = art.rating;
+                        refreshRatingBadges(item);
+                    }
+                    if (fullSummary.isEmpty() && !art.overview.isEmpty()) {
+                        item.summary = art.overview;
+                        fullSummary = art.overview;
+                        if (synopsisView != null) synopsisView.setText(fullSummary);
+                    }
+                });
+                // 若是剧集且拿到 TMDB ID，再顺手拉取每集独立 16:9 高清剧照、真实分集标题与单集简介
+                if (art.tmdbId > 0 && "tv".equals(art.mediaType)) {
+                    Map<Integer, MediaScraper.EpisodeMeta> epsMeta = MediaScraper.fetchSeasonEpisodes(store, art.tmdbId, 1);
+                    if (!epsMeta.isEmpty()) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            tmdbEpisodes.clear();
+                            tmdbEpisodes.putAll(epsMeta);
+                            if (!selected.isEmpty()) renderEpisodesStrip();
+                        });
+                    }
                 }
             });
         }
@@ -405,23 +443,35 @@ public final class DetailActivity extends Activity {
         updateFavoriteIcon();
 
         // 评分与 4K / Dolby Vision / HDR 徽标行
-        if (ratingRow != null) {
-            ratingRow.removeAllViews();
-            if (hasValidRating(film.rating)) {
-                TextView r = Ui.label(this, "★ " + film.rating, 12, Ui.RATING);
-                r.setTypeface(null, Typeface.BOLD);
-                r.setBackground(Ui.rounded(this, 0x33FFD60A, 0x55FFD60A, 1, 999));
-                r.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-                lp.setMargins(Ui.dp(this, 6), 0, 0, 0);
-                ratingRow.addView(r, lp);
-            }
-            String low = (film.remarks + " " + film.title).toLowerCase(Locale.ROOT);
-            if (low.contains("4k") || low.contains("2160p")) addTechChip(ratingRow, "4K", 0xCC0A84FF);
-            if (low.contains("dolby vision") || low.contains("dovi") || low.contains("杜比视界")) addTechChip(ratingRow, "Dolby Vision", 0xCC7B2CBF);
-            else if (low.contains("hdr")) addTechChip(ratingRow, "HDR10", 0xCC0A84FF);
-            if (low.contains("atmos")) addTechChip(ratingRow, "Atmos", 0x44FFFFFF);
+        refreshRatingBadges(film);
+    }
+
+    private void refreshRatingBadges(Catalog.Item film) {
+        if (ratingRow == null) return;
+        ratingRow.removeAllViews();
+        if (hasValidRating(film.rating)) {
+            TextView r = Ui.label(this, "★ " + film.rating, 12, Ui.RATING);
+            r.setTypeface(null, Typeface.BOLD);
+            r.setBackground(Ui.rounded(this, 0x33FFD60A, 0x55FFD60A, 1, 999));
+            r.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(Ui.dp(this, 6), 0, 0, 0);
+            ratingRow.addView(r, lp);
         }
+        if (hasValidRating(tmdbRating) && !tmdbRating.equals(film.rating)) {
+            TextView tr = Ui.label(this, "TMDB " + tmdbRating, 11, 0xFF7CE8A0);
+            tr.setTypeface(null, Typeface.BOLD);
+            tr.setBackground(Ui.rounded(this, 0x2E30D158, 0x5530D158, 1, 999));
+            tr.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
+            lp.setMargins(Ui.dp(this, 6), 0, 0, 0);
+            ratingRow.addView(tr, lp);
+        }
+        String low = (film.remarks + " " + film.title).toLowerCase(Locale.ROOT);
+        if (low.contains("4k") || low.contains("2160p")) addTechChip(ratingRow, "4K", 0xCC0A84FF);
+        if (low.contains("dolby vision") || low.contains("dovi") || low.contains("杜比视界")) addTechChip(ratingRow, "Dolby Vision", 0xCC7B2CBF);
+        else if (low.contains("hdr")) addTechChip(ratingRow, "HDR10", 0xCC0A84FF);
+        if (low.contains("atmos")) addTechChip(ratingRow, "Atmos", 0x44FFFFFF);
     }
 
     private void addTechChip(LinearLayout parent, String text, int bgColor) {
@@ -823,9 +873,12 @@ public final class DetailActivity extends Activity {
         Ui.clipRound(thumbBox, 10);
         thumbBox.setBackgroundColor(0xFF151924);
 
+        MediaScraper.EpisodeMeta tmdbEp = tmdbEpisodes.get(idx + 1);
         ImageView img = new ImageView(this);
         img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        String pic = !ep.poster.isEmpty() ? ep.poster : (!item.backdrop.isEmpty() ? item.backdrop : item.poster);
+        String pic = (tmdbEp != null && !tmdbEp.stillUrl.isEmpty()) ? tmdbEp.stillUrl
+                : (!ep.poster.isEmpty() && !ep.poster.equals(item.poster) ? ep.poster
+                : (!item.backdrop.isEmpty() ? item.backdrop : item.poster));
         if (!pic.isEmpty()) Images.load(this, pic, img);
         thumbBox.addView(img, new FrameLayout.LayoutParams(-1, -1));
 
@@ -847,10 +900,11 @@ public final class DetailActivity extends Activity {
         blp.setMargins(Ui.dp(this, 8), 0, 0, Ui.dp(this, 8));
         thumbBox.addView(badge, blp);
 
-        // 右下角观看进度提示（如有）
+        // 右下角观看进度或本集时长
         long pos = store.position(ep.url);
-        if (pos > 0) {
-            TextView posTag = Ui.label(this, formatPos(pos), 10, 0xE6FFFFFF);
+        String rightTag = pos > 0 ? formatPos(pos) : (tmdbEp != null && tmdbEp.runtime > 0 ? (tmdbEp.runtime + " 分钟") : "");
+        if (!rightTag.isEmpty()) {
+            TextView posTag = Ui.label(this, rightTag, 10, 0xE6FFFFFF);
             posTag.setBackground(Ui.rounded(this, 0xB8090B10, 0, 0, 999));
             posTag.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
             FrameLayout.LayoutParams plp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.END);
@@ -860,17 +914,19 @@ public final class DetailActivity extends Activity {
 
         card.addView(thumbBox, new LinearLayout.LayoutParams(-1, hPx));
 
-        // 标题 + 两行单集简介/源信息
-        TextView t = Ui.label(this, epTag, 14, 0xFFF5F5F7);
+        // 标题（优先 TMDB 真实分集名，如「范闲脱胎换骨」）+ 两行单集简介
+        String cardTitle = (tmdbEp != null && !tmdbEp.name.isEmpty()) ? tmdbEp.name : epTag;
+        TextView t = Ui.label(this, cardTitle, 14, 0xFFF5F5F7);
         t.setTypeface(null, Typeface.BOLD);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         t.setPadding(Ui.dp(this, 6), Ui.dp(this, 8), Ui.dp(this, 6), 0);
         card.addView(t);
 
-        String epDesc = !ep.summary.isEmpty() ? ep.summary
+        String epDesc = (tmdbEp != null && !tmdbEp.overview.isEmpty()) ? tmdbEp.overview
+                : (!ep.summary.isEmpty() ? ep.summary
                 : (!ep.remarks.isEmpty() ? ep.remarks
-                : (item.sourceName.isEmpty() ? "高清直连播放" : (item.sourceName + " · 高清直连")));
+                : (item.sourceName.isEmpty() ? "高清直连播放" : (item.sourceName + " · 高清直连"))));
         TextView sub = Ui.label(this, epDesc, 11, Ui.MUTED);
         sub.setMaxLines(2);
         sub.setEllipsize(TextUtils.TruncateAt.END);

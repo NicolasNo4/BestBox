@@ -157,6 +157,13 @@ public final class MediaScraper {
         return out;
     }
 
+    /** 返回当前生效的 TMDB API Key：优先用户设置，缺省回落本地构建预置 Key。 */
+    public static String effectiveTmdbKey(Store store) {
+        String saved = store != null ? store.object("preferences").optString(PREF_TMDB_KEY, "").trim() : "";
+        if (!saved.isEmpty()) return saved;
+        return BuildConfig.DEFAULT_TMDB_API_KEY == null ? "" : BuildConfig.DEFAULT_TMDB_API_KEY.trim();
+    }
+
     /** 刮削单部影片/剧集的中文海报、评分、年份与简介（优先 TMDB，零配置自动降级豆瓣）。 */
     public static void enrichMetadata(Store store, Catalog.Item item, ParsedMedia parsed) {
         if (item == null || item.title.isEmpty()) return;
@@ -167,7 +174,7 @@ public final class MediaScraper {
             return;
         }
         JSONObject meta = null;
-        String tmdbKey = store != null ? store.object("preferences").optString(PREF_TMDB_KEY, "").trim() : "";
+        String tmdbKey = effectiveTmdbKey(store);
         if (!tmdbKey.isEmpty()) {
             meta = scrapeTmdb(item.title, parsed != null ? parsed.year : "", parsed != null && parsed.isSeries, tmdbKey);
         }
@@ -257,35 +264,215 @@ public final class MediaScraper {
         }
     }
 
+    /** 详情页 Infuse 级完整视觉包：TMDB 4K 无字 16:9 横幅 + 透明艺术字片名 Logo + TMDB 评分与分集信息入口。 */
+    public static final class TmdbArtwork {
+        public int tmdbId = 0;
+        public String mediaType = ""; // movie | tv
+        public String backdrop = "";
+        public String logo = "";
+        public String poster = "";
+        public String rating = "";
+        public String year = "";
+        public String overview = "";
+
+        public JSONObject json() {
+            JSONObject j = new JSONObject();
+            try {
+                j.put("tmdbId", tmdbId).put("mediaType", mediaType)
+                 .put("backdrop", backdrop).put("logo", logo).put("poster", poster)
+                 .put("rating", rating).put("year", year).put("overview", overview);
+            } catch (Exception ignored) {}
+            return j;
+        }
+
+        public static TmdbArtwork from(JSONObject j) {
+            TmdbArtwork a = new TmdbArtwork();
+            if (j == null) return a;
+            a.tmdbId = j.optInt("tmdbId", 0);
+            a.mediaType = j.optString("mediaType", "");
+            a.backdrop = j.optString("backdrop", "");
+            a.logo = j.optString("logo", "");
+            a.poster = j.optString("poster", "");
+            a.rating = j.optString("rating", "");
+            a.year = j.optString("year", "");
+            a.overview = j.optString("overview", "");
+            return a;
+        }
+    }
+
+    public static final class EpisodeMeta {
+        public int number;
+        public String name = "";
+        public String overview = "";
+        public String stillUrl = "";
+        public String airDate = "";
+        public int runtime = 0;
+    }
+
     /**
-     * 为详情页自动获取真正的 16:9 高清横屏大海报/剧照（对标 Infuse / 网易爆米花）：
-     *   1. 若已配置 TMDB API Key，直接取 TMDB original 16:9 原画级横屏背景图（1920×1080 / 4K）；
-     *   2. 免 Key 默认走豆瓣高清横屏剧照接口（从剧照库筛选最宽横屏图并提取 /view/photo/l/ 原画大图，约 1200–1920px）。
+     * 拉取 Infuse / 网易爆米花同源视觉资源：
+     *   1. 优先查 TMDB：选取最高清无字 16:9 横幅（original）+ 中文/英文透明 PNG 艺术字片名 Logo + 评分与简介；
+     *   2. 若 TMDB 未收录（如极少数国产短剧），自动回退豆瓣高清 16:9 横屏剧照原图。
      */
-    public static String fetchHdBackdrop(Store store, String title, String year, boolean isSeries) {
-        if (title == null || title.trim().isEmpty()) return "";
-        String key = "hd-bg:" + Catalog.titleKey(title);
+    public static TmdbArtwork fetchRichArtwork(Store store, String title, String year, boolean isSeries) {
+        TmdbArtwork empty = new TmdbArtwork();
+        if (title == null || title.trim().isEmpty()) return empty;
+        String cleanQuery = title.trim().replaceAll("[\\[(（【].*?[\\])）】]", "").trim();
+        if (cleanQuery.isEmpty()) cleanQuery = title.trim();
+
+        String cacheKey = "tmdb-art-v2:" + Catalog.titleKey(cleanQuery) + ":" + (isSeries ? "tv" : "m");
         if (store != null) {
-            JSONObject cached = store.object(key);
+            JSONObject cached = store.object(cacheKey);
             if (cached != null && cached.optBoolean("done", false)) {
-                return cached.optString("url", "");
+                return TmdbArtwork.from(cached);
             }
         }
-        String found = "";
-        String tmdbKey = store != null ? store.object("preferences").optString(PREF_TMDB_KEY, "").trim() : "";
-        if (!tmdbKey.isEmpty()) {
-            JSONObject tmdb = scrapeTmdb(title, year == null ? "" : year, isSeries, tmdbKey);
-            if (tmdb != null) found = tmdb.optString("backdrop", "");
+
+        TmdbArtwork art = new TmdbArtwork();
+        String apiKey = effectiveTmdbKey(store);
+        if (!apiKey.isEmpty()) {
+            art = fetchTmdbRich(cleanQuery, year == null ? "" : year, isSeries, apiKey);
         }
-        if (found.isEmpty()) {
-            found = fetchDoubanHorizontalStill(title);
+        if (art.backdrop.isEmpty()) {
+            art.backdrop = fetchDoubanHorizontalStill(cleanQuery);
         }
-        if (store != null && !found.isEmpty()) {
+        if (store != null && (!art.backdrop.isEmpty() || !art.logo.isEmpty())) {
             try {
-                store.putObject(key, new JSONObject().put("done", true).put("url", found));
+                JSONObject j = art.json();
+                j.put("done", true);
+                store.putObject(cacheKey, j);
             } catch (Exception ignored) {}
         }
-        return found;
+        return art;
+    }
+
+    private static TmdbArtwork fetchTmdbRich(String title, String year, boolean isSeries, String apiKey) {
+        TmdbArtwork art = new TmdbArtwork();
+        try {
+            String searchKind = isSeries ? "tv" : "multi";
+            String sUrl = "https://api.themoviedb.org/3/search/" + searchKind
+                    + "?api_key=" + URLEncoder.encode(apiKey, "UTF-8")
+                    + "&language=zh-CN&query=" + URLEncoder.encode(title, "UTF-8");
+            JSONArray results = new JSONObject(Net.get(sUrl)).optJSONArray("results");
+            if ((results == null || results.length() == 0) && isSeries) {
+                String fallbackUrl = "https://api.themoviedb.org/3/search/multi?api_key="
+                        + URLEncoder.encode(apiKey, "UTF-8") + "&language=zh-CN&query=" + URLEncoder.encode(title, "UTF-8");
+                results = new JSONObject(Net.get(fallbackUrl)).optJSONArray("results");
+            }
+            if (results == null || results.length() == 0) return art;
+
+            JSONObject best = null;
+            String wantKey = Catalog.titleKey(title);
+            for (int i = 0; i < results.length(); i++) {
+                JSONObject cand = results.optJSONObject(i);
+                if (cand == null) continue;
+                String mt = cand.optString("media_type", isSeries ? "tv" : "movie");
+                if ("person".equals(mt)) continue;
+                if (best == null) best = cand;
+                String candName = cand.optString("title", cand.optString("name", ""));
+                if (Catalog.titleKey(candName).equals(wantKey)) { best = cand; break; }
+            }
+            if (best == null) return art;
+
+            art.tmdbId = best.optInt("id", 0);
+            art.mediaType = best.optString("media_type", isSeries ? "tv" : "movie");
+            if (!"tv".equals(art.mediaType) && !"movie".equals(art.mediaType)) art.mediaType = isSeries ? "tv" : "movie";
+            String bp = best.optString("backdrop_path", "");
+            if (!bp.isEmpty()) art.backdrop = "https://image.tmdb.org/t/p/original" + bp;
+            String pp = best.optString("poster_path", "");
+            if (!pp.isEmpty()) art.poster = "https://image.tmdb.org/t/p/w500" + pp;
+            double vote = best.optDouble("vote_average", 0);
+            if (vote > 0.1) art.rating = String.format(Locale.US, "%.1f", vote);
+            String date = best.optString("release_date", best.optString("first_air_date", ""));
+            if (date.length() >= 4) art.year = date.substring(0, 4);
+            art.overview = best.optString("overview", "");
+
+            // 拉取 /images：挑选最锐利的无字 16:9 横幅 + 中文/英文透明 PNG 艺术字片名 Logo
+            if (art.tmdbId > 0) {
+                try {
+                    String imgUrl = "https://api.themoviedb.org/3/" + art.mediaType + "/" + art.tmdbId
+                            + "/images?api_key=" + URLEncoder.encode(apiKey, "UTF-8")
+                            + "&include_image_language=zh,zh-CN,en,null";
+                    JSONObject imgs = new JSONObject(Net.get(imgUrl));
+                    String bestBg = pickBestBackdrop(imgs.optJSONArray("backdrops"));
+                    if (!bestBg.isEmpty()) art.backdrop = "https://image.tmdb.org/t/p/original" + bestBg;
+                    String bestLogo = pickBestLogo(imgs.optJSONArray("logos"));
+                    if (!bestLogo.isEmpty()) art.logo = "https://image.tmdb.org/t/p/w500" + bestLogo;
+                } catch (Exception ignored) {}
+            }
+        } catch (Exception ignored) {}
+        return art;
+    }
+
+    /** 优先挑选无文字（iso_639_1 == null）的高分辨率 16:9 宽屏横幅。 */
+    private static String pickBestBackdrop(JSONArray backdrops) {
+        if (backdrops == null || backdrops.length() == 0) return "";
+        String best = "";
+        double bestScore = -1;
+        for (int i = 0; i < backdrops.length(); i++) {
+            JSONObject b = backdrops.optJSONObject(i);
+            if (b == null) continue;
+            String path = b.optString("file_path", "");
+            if (path.isEmpty()) continue;
+            boolean noText = b.isNull("iso_639_1") || b.optString("iso_639_1", "").isEmpty();
+            int w = b.optInt("width", 0);
+            double vote = b.optDouble("vote_average", 0);
+            double score = (noText ? 200.0 : 0.0) + Math.min(w, 3840) / 30.0 + vote * 8.0;
+            if (score > bestScore) { bestScore = score; best = path; }
+        }
+        return best;
+    }
+
+    /** 优先挑选中文透明 PNG 艺术字 Logo，其次英文透明 PNG Logo。 */
+    private static String pickBestLogo(JSONArray logos) {
+        if (logos == null || logos.length() == 0) return "";
+        String best = "";
+        double bestScore = -1;
+        for (int i = 0; i < logos.length(); i++) {
+            JSONObject l = logos.optJSONObject(i);
+            if (l == null) continue;
+            String path = l.optString("file_path", "");
+            if (path.isEmpty() || path.toLowerCase(Locale.ROOT).endsWith(".svg")) continue;
+            String lang = l.optString("iso_639_1", "").toLowerCase(Locale.ROOT);
+            int w = l.optInt("width", 0);
+            double vote = l.optDouble("vote_average", 0);
+            double langBonus = lang.startsWith("zh") ? 300.0 : ("en".equals(lang) ? 100.0 : 0.0);
+            double score = langBonus + Math.min(w, 1600) / 40.0 + vote * 5.0;
+            if (score > bestScore) { bestScore = score; best = path; }
+        }
+        return best;
+    }
+
+    /** 拉取剧集每一集的 TMDB 独立 16:9 高清剧照、真实分集标题、时长与分集简介。 */
+    public static Map<Integer, EpisodeMeta> fetchSeasonEpisodes(Store store, int tmdbId, int season) {
+        Map<Integer, EpisodeMeta> map = new HashMap<>();
+        String apiKey = effectiveTmdbKey(store);
+        if (tmdbId <= 0 || apiKey.isEmpty()) return map;
+        try {
+            String url = "https://api.themoviedb.org/3/tv/" + tmdbId + "/season/" + Math.max(1, season)
+                    + "?api_key=" + URLEncoder.encode(apiKey, "UTF-8") + "&language=zh-CN";
+            JSONArray eps = new JSONObject(Net.get(url)).optJSONArray("episodes");
+            if (eps == null) return map;
+            for (int i = 0; i < eps.length(); i++) {
+                JSONObject e = eps.optJSONObject(i);
+                if (e == null) continue;
+                int num = e.optInt("episode_number", i + 1);
+                EpisodeMeta m = new EpisodeMeta();
+                m.number = num;
+                m.name = e.optString("name", "");
+                m.overview = e.optString("overview", "");
+                m.airDate = e.optString("air_date", "");
+                m.runtime = e.optInt("runtime", 0);
+                String sp = e.optString("still_path", "");
+                if (!sp.isEmpty()) m.stillUrl = "https://image.tmdb.org/t/p/w500" + sp;
+                map.put(num, m);
+            }
+        } catch (Exception ignored) {}
+        return map;
+    }
+
+    public static String fetchHdBackdrop(Store store, String title, String year, boolean isSeries) {
+        return fetchRichArtwork(store, title, year, isSeries).backdrop;
     }
 
     private static String fetchDoubanHorizontalStill(String title) {
