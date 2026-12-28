@@ -1440,7 +1440,12 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // ================= Infuse 个人媒体库（Emby 原生分类 + 统一媒体源下拉菜单 + 精准遥控焦点） =================
+    private boolean libraryAutoSyncedOnce = false;
+    private String activeLibNav = "home"; // home(首页) / watchlist(清单) / all(媒体库) / search(媒体库独立搜索)
+    private int libHeroIdx = 0;
+    private String libSearchQuery = "";
+
+    // ================= Infuse / SenPlayer 影院级个人媒体库（悬浮顶栏 + 8部全屏推荐轮播 + 继续观看 + 我的媒体 + 独立搜索） =================
 
     private void library() {
         reset("library");
@@ -1448,67 +1453,45 @@ public final class MainActivity extends Activity {
         if (libraryItems.isEmpty()) libraryItems = store.cached(MediaLibraryManager.CACHE_KEY);
         List<MediaLibraryManager.Mount> mounts = MediaLibraryManager.loadMounts(store);
 
-        // 先按挂载源筛选，并统计 Emby / 网盘原始分类类目
+        // 若已挂载 Emby 但尚未同步到新版 /Views 原生分类，进入媒体库时自动静默刷新一次
+        boolean hasEmby = false;
+        for (MediaLibraryManager.Mount m : mounts) if (MediaLibraryManager.TYPE_EMBY.equals(m.type)) hasEmby = true;
+        if (hasEmby && !libraryAutoSyncedOnce && !librarySyncRunning && store.array(MediaLibraryManager.VIEWS_KEY).length() == 0) {
+            libraryAutoSyncedOnce = true;
+            syncMediaLibrary("");
+        }
+
+        // 按挂载源筛选，并按 Emby 原生分类归桶
         List<Catalog.Item> mountScoped = new ArrayList<>();
-        LinkedHashMap<String, Integer> catCounts = new LinkedHashMap<>();
+        LinkedHashMap<String, List<Catalog.Item>> byCategory = new LinkedHashMap<>();
         String activeName = "全部媒体库";
         for (MediaLibraryManager.Mount m : mounts) {
             if (m.id.equals(activeMountFilter)) { activeName = m.name; break; }
         }
+        if (activeMountFilter.isEmpty() && mounts.size() == 1) activeName = mounts.get(0).name;
         final String activeMountLabel = activeName;
         for (Catalog.Item it : libraryItems) {
             if (activeMountFilter.isEmpty() || it.source.endsWith(":" + activeMountFilter)) {
                 mountScoped.add(it);
                 String cat = (it.category == null || it.category.trim().isEmpty()) ? "未分类" : it.category.trim();
-                catCounts.put(cat, (catCounts.containsKey(cat) ? catCounts.get(cat) : 0) + 1);
+                if (!byCategory.containsKey(cat)) byCategory.put(cat, new ArrayList<>());
+                byCategory.get(cat).add(it);
             }
         }
-        if (!"全部".equals(activeLibraryCategory) && !catCounts.containsKey(activeLibraryCategory)) {
+        if (!"全部".equals(activeLibraryCategory) && !byCategory.containsKey(activeLibraryCategory)) {
             activeLibraryCategory = "全部";
         }
-
-        shown.clear();
-        for (Catalog.Item it : mountScoped) {
-            String cat = (it.category == null || it.category.trim().isEmpty()) ? "未分类" : it.category.trim();
-            if ("全部".equals(activeLibraryCategory) || activeLibraryCategory.equals(cat)) {
-                shown.add(it);
-            }
+        if (!"全部".equals(activeLibraryCategory) && "home".equals(activeLibNav)) {
+            activeLibNav = "all";
         }
 
-        // 极简顶栏：单个「媒体库下拉选择器」整合全部挂载源与添加管理，右侧仅留「刷新」与「设置」
-        LinearLayout top = Ui.row(this);
-        top.setPadding(Ui.dp(this, 4), 0, tv ? Ui.dp(this, 82) : 0, Ui.dp(this, 8));
-        String dropLabel = mounts.isEmpty()
-                ? "添加媒体库 ▾"
-                : (activeName + " (" + mountScoped.size() + ") ▾");
-        Button dropBtn = Ui.primaryIcon(this, "cloud", dropLabel, () -> openLibraryDropdown(mounts));
-        dropBtn.setId(View.generateViewId());
-        top.addView(dropBtn);
+        // 构建顶部悬浮毛玻璃导航条（左：媒体库徽标按钮  中：[ 首页 | 清单 | 媒体库 | 设置 | 🔍 ]）
+        final View[] navFocusAnchor = {null};
+        LinearLayout floatingTopNav = buildLibraryFloatingTopNav(mounts, activeMountLabel, navFocusAnchor);
 
-        String subText = libraryStatusText.isEmpty()
-                ? (mounts.isEmpty() ? "支持 Emby / Jellyfin · 网盘 AList · WebDAV · 4K 杜比视界直连"
-                        : ("4K · Dolby Vision 原画直连 · 已挂载 " + mounts.size() + " 个库"))
-                : libraryStatusText;
-        libraryBannerView = Ui.label(this, subText, 13, Ui.MUTED);
-        libraryBannerView.setSingleLine(true);
-        libraryBannerView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(0, -2, 1);
-        blp.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 10), 0);
-        top.addView(libraryBannerView, blp);
-
-        Button refreshBtn = null;
-        if (!mounts.isEmpty()) {
-            refreshBtn = Ui.softIcon(this, "retry", "刷新刮削", () -> syncMediaLibrary(activeMountFilter));
-            refreshBtn.setId(View.generateViewId());
-            top.addView(refreshBtn);
-        }
-        Button settingsBtn = Ui.softIcon(this, "settings", "刮削设置", this::openScraperSettings);
-        settingsBtn.setId(View.generateViewId());
-        top.addView(settingsBtn);
-        content.addView(top);
-
+        // 未挂载或无影片时展示引导卡片
         if (mounts.isEmpty() || mountScoped.isEmpty()) {
-            // 极简全幅 Infuse 欢迎横幅
+            content.addView(floatingTopNav);
             FrameLayout heroWrap = new FrameLayout(this);
             Ui.clipRound(heroWrap, 22);
             heroWrap.setBackground(new android.graphics.drawable.GradientDrawable(
@@ -1532,7 +1515,7 @@ public final class MainActivity extends Activity {
 
             TextView desc = Ui.label(this,
                     "直连挂载你的 Emby / Jellyfin、AList 网盘（115 / 夸克 / 阿里云盘 / 百度网盘）或 WebDAV / NAS。\n"
-                            + "自动保留 Emby 原生分类并刮削全屏海报墙与分集剧照，硬件直通流畅播放 4K 杜比视界原画。",
+                            + "支持 8 部最新作品全屏轮播、Emby 原生分类、继续观看同步与 4K 杜比视界原画硬解。",
                     14, 0xCCF5F5F7);
             desc.setLineSpacing(Ui.dp(this, 5), 1);
             guide.addView(desc);
@@ -1548,65 +1531,770 @@ public final class MainActivity extends Activity {
             btnRow.addView(bTmdb);
             guide.addView(btnRow);
 
-            dropBtn.setNextFocusDownId(mainAction.getId());
-            mainAction.setNextFocusUpId(dropBtn.getId());
+            wireRowDownFocus(floatingTopNav, mainAction.getId());
+            if (navFocusAnchor[0] != null) mainAction.setNextFocusUpId(navFocusAnchor[0].getId());
 
             heroWrap.addView(guide, new FrameLayout.LayoutParams(-1, -2));
             LinearLayout.LayoutParams glp = new LinearLayout.LayoutParams(-1, -2);
             glp.setMargins(Ui.dp(this, 4), Ui.dp(this, 8), Ui.dp(this, 4), 0);
             content.addView(heroWrap, glp);
-            status.setText("点击左上角「添加媒体库 ▾」可随时挂载或切换多个 Emby / 网盘 / WebDAV 源");
+            status.setText("点击左上角媒体库按钮可随时挂载或切换 Emby / 网盘 / WebDAV");
             return;
         }
 
-        // ---- Emby / 网盘原生分类胶囊栏（支持原地点击切换，绝不跳回左侧边栏） ----
-        libraryCatRow = Ui.row(this);
-        List<String> catOrder = new ArrayList<>();
-        catOrder.add("全部");
-        catOrder.addAll(catCounts.keySet());
-        final List<Button> catButtons = new ArrayList<>();
-        for (int i = 0; i < catOrder.size(); i++) {
-            final String cat = catOrder.get(i);
-            int cnt = "全部".equals(cat) ? mountScoped.size() : (catCounts.containsKey(cat) ? catCounts.get(cat) : 0);
-            String lbl = cat + " (" + cnt + ")";
-            Button chip = Ui.chipOutline(this, lbl, cat.equals(activeLibraryCategory), () -> {
-                activeLibraryCategory = cat;
-                for (int k = 0; k < catButtons.size(); k++) {
-                    catButtons.get(k).setSelected(catOrder.get(k).equals(activeLibraryCategory));
-                }
-                shown.clear();
-                for (Catalog.Item it : mountScoped) {
-                    String c = (it.category == null || it.category.trim().isEmpty()) ? "未分类" : it.category.trim();
-                    if ("全部".equals(activeLibraryCategory) || activeLibraryCategory.equals(c)) shown.add(it);
-                }
-                refresh();
-                status.setText(activeMountLabel + " · " + activeLibraryCategory + " · 共 " + shown.size() + " 部影片");
-            });
-            chip.setId(View.generateViewId());
-            chip.setNextFocusUpId(dropBtn.getId());
-            catButtons.add(chip);
-            libraryCatRow.addView(chip);
+        // ---- 子视图 1：媒体库独立搜索（仅搜索 Emby + 个人网盘，绝不混入在线点播源） ----
+        if ("search".equals(activeLibNav)) {
+            content.addView(floatingTopNav);
+            renderLibrarySearchView(mountScoped, activeMountLabel, navFocusAnchor[0], floatingTopNav);
+            return;
         }
-        HorizontalScrollView catScroll = Ui.hScroll(this, libraryCatRow);
-        content.addView(catScroll);
-        content.addView(Ui.gap(this, 6));
 
-        // 海报网格直接紧接分类栏下方，视觉更紧凑且 100% 杜绝焦点掉回左侧侧栏
+        // ---- 子视图 2：媒体库清单（个人媒体库收藏 / 近期记录） ----
+        if ("watchlist".equals(activeLibNav)) {
+            content.addView(floatingTopNav);
+            List<Catalog.Item> watch = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            for (Catalog.Item f : store.items("favorites")) {
+                if ((f.source.startsWith("emby:") || f.source.startsWith("cloud:"))
+                        && (activeMountFilter.isEmpty() || f.source.endsWith(":" + activeMountFilter))
+                        && seen.add(Catalog.titleKey(f.title))) {
+                    watch.add(f);
+                }
+            }
+            for (Catalog.Item r : buildLibraryResumeList()) {
+                if (seen.add(Catalog.titleKey(r.title))) watch.add(r);
+            }
+            shown.clear();
+            shown.addAll(watch);
+            createGrid();
+            list.setId(View.generateViewId());
+            wireRowDownFocus(floatingTopNav, list.getId());
+            if (navFocusAnchor[0] != null) list.setNextFocusUpId(navFocusAnchor[0].getId());
+            refresh();
+            status.setText(activeMountLabel + " · 清单（收藏与近期观看）· 共 " + shown.size() + " 部");
+            return;
+        }
+
+        // ---- 子视图 3：媒体库全部分类海报墙（按 Emby 原生分类筛选） ----
+        if ("all".equals(activeLibNav)) {
+            content.addView(floatingTopNav);
+            libraryCatRow = Ui.row(this);
+            List<String> catOrder = new ArrayList<>();
+            catOrder.add("全部");
+            catOrder.addAll(byCategory.keySet());
+            final List<Button> catButtons = new ArrayList<>();
+            for (int i = 0; i < catOrder.size(); i++) {
+                final String cat = catOrder.get(i);
+                int cnt = "全部".equals(cat) ? mountScoped.size() : byCategory.get(cat).size();
+                Button chip = Ui.chipOutline(this, cat + " (" + cnt + ")", cat.equals(activeLibraryCategory), () -> {
+                    activeLibraryCategory = cat;
+                    for (int k = 0; k < catButtons.size(); k++) {
+                        catButtons.get(k).setSelected(catOrder.get(k).equals(activeLibraryCategory));
+                    }
+                    shown.clear();
+                    if ("全部".equals(cat)) shown.addAll(mountScoped);
+                    else shown.addAll(byCategory.get(cat));
+                    refresh();
+                    status.setText(activeMountLabel + " · " + cat + " · 共 " + shown.size() + " 部影片");
+                });
+                chip.setId(View.generateViewId());
+                if (navFocusAnchor[0] != null) chip.setNextFocusUpId(navFocusAnchor[0].getId());
+                catButtons.add(chip);
+                libraryCatRow.addView(chip);
+            }
+            content.addView(Ui.hScroll(this, libraryCatRow));
+            content.addView(Ui.gap(this, 6));
+
+            shown.clear();
+            if ("全部".equals(activeLibraryCategory)) shown.addAll(mountScoped);
+            else if (byCategory.containsKey(activeLibraryCategory)) shown.addAll(byCategory.get(activeLibraryCategory));
+            createGrid();
+            list.setId(View.generateViewId());
+            int firstCatId = catButtons.isEmpty() ? list.getId() : catButtons.get(0).getId();
+            wireRowDownFocus(floatingTopNav, firstCatId);
+            for (Button cb : catButtons) cb.setNextFocusDownId(list.getId());
+            list.setNextFocusUpId(firstCatId);
+            refresh();
+            status.setText(activeMountLabel + " · " + activeLibraryCategory + " · 共 " + shown.size() + " 部影片");
+            return;
+        }
+
+        // ---- 子视图 4：媒体库首页（悬浮顶部玻璃胶囊导航 + 顶部 8 部最新全屏海报轮播 + 继续观看 + 我的媒体 + 各分类无边框海报行） ----
+        FrameLayout homeStage = new FrameLayout(this);
+        homeStage.setClipChildren(false);
+        homeStage.setClipToPadding(false);
+
+        LinearLayout body = Ui.column(this);
+        body.setClipChildren(false);
+        body.setClipToPadding(false);
+        body.setPadding(0, 0, 0, Ui.dp(this, 28));
+        mainScroll = Ui.scroll(this, body);
+        homeStage.addView(mainScroll, new FrameLayout.LayoutParams(-1, -1));
+
+        // 悬浮在顶部全屏推荐海报上方的毛玻璃胶囊导航栏
+        FrameLayout.LayoutParams navLp = new FrameLayout.LayoutParams(-1, -2, Gravity.TOP);
+        homeStage.addView(floatingTopNav, navLp);
+        content.addView(homeStage, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        // 0. 顶部 8 部最新作品全屏海报推荐轮播（高度 324dp，底部正好露出「继续观看」第一行卡片！）
+        List<Catalog.Item> heroPool = pickLibraryHeroItems(mountScoped, 8);
+        if (libHeroIdx >= heroPool.size()) libHeroIdx = 0;
+        final View[] heroDetailBtnHolder = {null};
+        View heroBanner = buildLibraryHeroCarousel(heroPool, navFocusAnchor[0], heroDetailBtnHolder);
+        body.addView(heroBanner, new LinearLayout.LayoutParams(-1, Ui.dp(this, tv ? 332 : 240)));
+
+        int firstBelowHeroId = View.NO_ID;
+
+        // 1. 「继续观看」16:9 无边框阴影卡片行（正好露在首页底部，与参考图一完全一致）
+        List<Catalog.Item> resumeList = buildLibraryResumeList();
+        if (!resumeList.isEmpty()) {
+            TextView rTitle = Ui.heading(this, "继续观看");
+            rTitle.setPadding(Ui.dp(this, 10), Ui.dp(this, 6), 0, Ui.dp(this, 8));
+            body.addView(rTitle);
+
+            LinearLayout rRow = Ui.row(this);
+            rRow.setClipChildren(false);
+            rRow.setClipToPadding(false);
+            rRow.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 24), Ui.dp(this, 12));
+            for (Catalog.Item rItem : resumeList) {
+                View card = buildContinueWatchingCard(rItem);
+                if (firstBelowHeroId == View.NO_ID) {
+                    card.setId(View.generateViewId());
+                    firstBelowHeroId = card.getId();
+                }
+                if (heroDetailBtnHolder[0] != null) card.setNextFocusUpId(heroDetailBtnHolder[0].getId());
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, tv ? 276 : 210), -2);
+                lp.setMargins(0, 0, Ui.dp(this, 16), 0);
+                rRow.addView(card, lp);
+            }
+            HorizontalScrollView rScroll = Ui.hScroll(this, rRow);
+            rScroll.setClipChildren(false);
+            rScroll.setClipToPadding(false);
+            body.addView(rScroll);
+            body.addView(Ui.gap(this, 10));
+        }
+
+        // 2. 「我的媒体」Emby 原生分类大卡片行
+        Map<String, String> viewCovers = new HashMap<>();
+        JSONArray savedViews = store.array(MediaLibraryManager.VIEWS_KEY);
+        for (int i = 0; i < savedViews.length(); i++) {
+            JSONObject vo = savedViews.optJSONObject(i);
+            if (vo != null) viewCovers.put(vo.optString("name"), vo.optString("cover"));
+        }
+        if (!byCategory.isEmpty()) {
+            TextView mTitle = Ui.heading(this, "我的媒体");
+            mTitle.setPadding(Ui.dp(this, 10), Ui.dp(this, 2), 0, Ui.dp(this, 8));
+            body.addView(mTitle);
+
+            LinearLayout mRow = Ui.row(this);
+            mRow.setClipChildren(false);
+            mRow.setClipToPadding(false);
+            mRow.setPadding(Ui.dp(this, 10), Ui.dp(this, 4), Ui.dp(this, 24), Ui.dp(this, 12));
+            int idx = 0;
+            for (Map.Entry<String, List<Catalog.Item>> entry : byCategory.entrySet()) {
+                String catName = entry.getKey();
+                List<Catalog.Item> catList = entry.getValue();
+                String cover = viewCovers.containsKey(catName) ? viewCovers.get(catName)
+                        : (!catList.isEmpty() ? (!catList.get(0).backdrop.isEmpty() ? catList.get(0).backdrop : catList.get(0).poster) : "");
+                View vCard = buildMediaCategoryCard(catName, catList.size(), cover, idx++, () -> {
+                    activeLibraryCategory = catName;
+                    activeLibNav = "all";
+                    library();
+                });
+                if (firstBelowHeroId == View.NO_ID) {
+                    vCard.setId(View.generateViewId());
+                    firstBelowHeroId = vCard.getId();
+                    if (heroDetailBtnHolder[0] != null) vCard.setNextFocusUpId(heroDetailBtnHolder[0].getId());
+                }
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, tv ? 248 : 186), -2);
+                lp.setMargins(0, 0, Ui.dp(this, 16), 0);
+                mRow.addView(vCard, lp);
+            }
+            HorizontalScrollView mScroll = Ui.hScroll(this, mRow);
+            mScroll.setClipChildren(false);
+            mScroll.setClipToPadding(false);
+            body.addView(mScroll);
+            body.addView(Ui.gap(this, 12));
+        }
+
+        // 3. 每个 Emby 原生分类横向无边框纯海报行（去除卡片下方文字，点击「分类名 ›」进该分类网格）
+        for (Map.Entry<String, List<Catalog.Item>> entry : byCategory.entrySet()) {
+            final String catName = entry.getKey();
+            List<Catalog.Item> catItems = entry.getValue();
+            if (catItems.isEmpty()) continue;
+            LinearLayout shelfBox = section(body, catName, () -> {
+                activeLibraryCategory = catName;
+                activeLibNav = "all";
+                library();
+            }, false);
+            posterRow(shelfBox, "lib:" + catName, catItems.subList(0, Math.min(14, catItems.size())));
+        }
+
+        // 完整串联顶部胶囊栏 → 轮播详情按钮 → 继续观看/我的媒体，彻底防止向下按跳回左侧侧边栏
+        if (heroDetailBtnHolder[0] != null) {
+            wireRowDownFocus(floatingTopNav, heroDetailBtnHolder[0].getId());
+            if (firstBelowHeroId != View.NO_ID) heroDetailBtnHolder[0].setNextFocusDownId(firstBelowHeroId);
+        } else if (firstBelowHeroId != View.NO_ID) {
+            wireRowDownFocus(floatingTopNav, firstBelowHeroId);
+        }
+
+        status.setText(activeMountLabel + " · 共 " + byCategory.size() + " 个分类 · " + mountScoped.size() + " 部影片");
+    }
+
+    /** 构建参考图一顶部悬浮毛玻璃胶囊栏：左上角当前媒体库标识 + 顶部居中 [ 首页 | 清单 | 媒体库 | 设置 | 🔍 ]。 */
+    private LinearLayout buildLibraryFloatingTopNav(List<MediaLibraryManager.Mount> mounts, String activeMountLabel, View[] primaryFocusOut) {
+        LinearLayout bar = Ui.row(this);
+        bar.setClipChildren(false);
+        bar.setClipToPadding(false);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, Ui.tv(this) ? 84 : 12), Ui.dp(this, 10));
+
+        // 左上角：当前媒体库悬浮玻璃徽标（点击切换/挂载 Emby/网盘）
+        Button mountBadge = new Button(this);
+        mountBadge.setAllCaps(false);
+        mountBadge.setText(mounts.isEmpty() ? "＋ 挂载库" : ("▶  " + activeMountLabel + " ▾"));
+        mountBadge.setTextSize(13);
+        mountBadge.setTypeface(null, android.graphics.Typeface.BOLD);
+        mountBadge.setSingleLine(true);
+        mountBadge.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
+        mountBadge.setMinHeight(Ui.dp(this, 36));
+        android.graphics.drawable.StateListDrawable mbBg = new android.graphics.drawable.StateListDrawable();
+        mbBg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
+        mbBg.addState(new int[]{}, Ui.glassRect(this, 0x7A161C2B, 0x5C0E121D, 0x44FFFFFF, 1, 999));
+        mountBadge.setBackground(mbBg);
+        mountBadge.setTextColor(new android.content.res.ColorStateList(
+                new int[][]{{android.R.attr.state_focused}, {-android.R.attr.state_focused}},
+                new int[]{Ui.ON_WHITE, 0xFFF5F5F7}));
+        mountBadge.setId(View.generateViewId());
+        Ui.focusable(mountBadge, this);
+        Ui.plain(mountBadge);
+        mountBadge.setOnClickListener(v -> openLibraryDropdown(mounts));
+        mountBadge.setOnFocusChangeListener((v, focused) -> { if (Ui.tv(this)) Ui.focusLift(v, focused, 1.05f); });
+        bar.addView(mountBadge, new LinearLayout.LayoutParams(-2, Ui.dp(this, 36)));
+
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+
+        // 顶部居中悬浮磨砂玻璃胶囊组：[ 首页 | 清单 | 媒体库 | 设置 | 🔍 ]
+        LinearLayout pill = Ui.row(this);
+        pill.setClipChildren(false);
+        pill.setClipToPadding(false);
+        pill.setGravity(Gravity.CENTER_VERTICAL);
+        pill.setBackground(Ui.glassRect(this, 0xB8181A22, 0xA811131A, 0x3CFFFFFF, 1, 999));
+        pill.setPadding(Ui.dp(this, 5), Ui.dp(this, 4), Ui.dp(this, 5), Ui.dp(this, 4));
+        if (Build.VERSION.SDK_INT >= 21) pill.setElevation(Ui.dp(this, 10));
+
+        String[][] navDefs = {
+                {"home", "首页"},
+                {"watchlist", "清单"},
+                {"all", "媒体库"},
+                {"settings", "设置"},
+                {"search", "🔍"}
+        };
+        for (String[] def : navDefs) {
+            final String key = def[0];
+            boolean sel = key.equals(activeLibNav);
+            Button nb = new Button(this);
+            nb.setAllCaps(false);
+            nb.setText("search".equals(key) ? "" : def[1]);
+            nb.setTextSize(13);
+            nb.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
+            nb.setSingleLine(true);
+            nb.setMinimumWidth(0);
+            nb.setMinWidth(0);
+            nb.setMinimumHeight(0);
+            nb.setMinHeight(Ui.dp(this, 32));
+            nb.setGravity(Gravity.CENTER);
+            if ("search".equals(key)) {
+                int icSz = Ui.dp(this, 17);
+                NavIcon sIcon = new NavIcon("search", icSz, sel ? Ui.ON_WHITE : 0xE6F5F5F7);
+                sIcon.setBounds(0, 0, icSz, icSz);
+                nb.setCompoundDrawables(sIcon, null, null, null);
+                nb.setTag(sIcon);
+                nb.setPadding(Ui.dp(this, 11), 0, Ui.dp(this, 11), 0);
+                nb.setContentDescription("媒体库独立搜索");
+            } else {
+                nb.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
+            }
+            android.graphics.drawable.StateListDrawable nBg = new android.graphics.drawable.StateListDrawable();
+            nBg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
+            nBg.addState(new int[]{android.R.attr.state_selected}, Ui.rounded(this, 0x38FFFFFF, 0x4CFFFFFF, 1, 999));
+            nBg.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
+            nb.setBackground(nBg);
+            nb.setSelected(sel);
+            nb.setTextColor(new android.content.res.ColorStateList(
+                    new int[][]{{android.R.attr.state_focused}, {android.R.attr.state_selected}, {-android.R.attr.state_selected}},
+                    new int[]{Ui.ON_WHITE, 0xFFFFFFFF, 0xCCF5F5F7}));
+            nb.setId(View.generateViewId());
+            Ui.focusable(nb, this);
+            Ui.plain(nb);
+            nb.setOnFocusChangeListener((v, focused) -> {
+                Object t = v.getTag();
+                if (t instanceof NavIcon) ((NavIcon) t).setColor(focused ? Ui.ON_WHITE : (v.isSelected() ? 0xFFFFFFFF : 0xE6F5F5F7));
+                if (Ui.tv(this)) Ui.focusLift(v, focused, 1.04f);
+            });
+            nb.setOnClickListener(v -> {
+                if ("settings".equals(key)) {
+                    openLibrarySettingsMenu(mounts);
+                } else {
+                    activeLibNav = key;
+                    if ("home".equals(key)) activeLibraryCategory = "全部";
+                    library();
+                }
+            });
+            if (sel || primaryFocusOut[0] == null) primaryFocusOut[0] = nb;
+            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams("search".equals(key) ? Ui.dp(this, 38) : -2, Ui.dp(this, 32));
+            nlp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
+            pill.addView(nb, nlp);
+        }
+        bar.addView(pill);
+        bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
+        return bar;
+    }
+
+    private void openLibrarySettingsMenu(List<MediaLibraryManager.Mount> mounts) {
+        String[] opts = {
+                "刷新刮削当前媒体库",
+                "挂载 / 切换 / 管理 Emby 与网盘",
+                "TMDB 4K 海报与剧照刮削设置"
+        };
+        UiDialog.list(this, "媒体库设置", opts, -1, idx -> {
+            if (idx == 0) syncMediaLibrary(activeMountFilter);
+            else if (idx == 1) openLibraryDropdown(mounts);
+            else openScraperSettings();
+        });
+    }
+
+    private static void wireRowDownFocus(ViewGroup row, int downId) {
+        if (row == null || downId == View.NO_ID) return;
+        for (int i = 0; i < row.getChildCount(); i++) {
+            View child = row.getChildAt(i);
+            if (child instanceof ViewGroup) wireRowDownFocus((ViewGroup) child, downId);
+            else if (child.isFocusable()) child.setNextFocusDownId(downId);
+        }
+    }
+
+    /** 选出最多 8 部最新媒体库作品用于顶部全屏推荐轮播（优先有高清横幅图 + 年份最新）。 */
+    private List<Catalog.Item> pickLibraryHeroItems(List<Catalog.Item> all, int maxCount) {
+        List<Catalog.Item> sorted = new ArrayList<>(all);
+        Collections.sort(sorted, (a, b) -> {
+            int ab = a.backdrop.isEmpty() ? 0 : 1;
+            int bb = b.backdrop.isEmpty() ? 0 : 1;
+            if (ab != bb) return bb - ab;
+            int yr = b.year.compareTo(a.year);
+            if (yr != 0) return yr;
+            return b.rating.compareTo(a.rating);
+        });
+        List<Catalog.Item> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Catalog.Item it : sorted) {
+            if (out.size() >= maxCount) break;
+            if (seen.add(Catalog.titleKey(it.title))) out.add(it);
+        }
+        return out;
+    }
+
+    /** 仿参考图一顶部 8 部最新作品全屏海报推荐轮播（支持切换 8 张 + 艺术字片名 + 详情大按钮 + 底部圆点指示器）。 */
+    private View buildLibraryHeroCarousel(List<Catalog.Item> heroPool, View topNavAnchor, View[] detailBtnOut) {
+        FrameLayout hero = new FrameLayout(this);
+        hero.setClipChildren(false);
+        hero.setClipToPadding(false);
+        if (heroPool.isEmpty()) return hero;
+
+        final ImageView bgImg = new ImageView(this);
+        bgImg.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        hero.addView(bgImg, new FrameLayout.LayoutParams(-1, -1));
+
+        // 电影级底部 + 左侧柔光遮罩，让底部无缝融入页面背景并衬托文字与悬浮顶栏
+        View vShade = new View(this);
+        vShade.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0x55090B10, 0x0A090B10, 0x22090B10, 0xB8090B10, 0xFF090B10}));
+        hero.addView(vShade, new FrameLayout.LayoutParams(-1, -1));
+
+        View lShade = new View(this);
+        lShade.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0x99090B10, 0x38090B10, 0x00090B10}));
+        hero.addView(lShade, new FrameLayout.LayoutParams(-1, -1));
+
+        // 左下角作品信息 + 「ⓘ 详情」白胶囊 + 左右切换圆键
+        LinearLayout info = Ui.column(this);
+        info.setClipChildren(false);
+        info.setClipToPadding(false);
+        info.setPadding(Ui.dp(this, 26), 0, Ui.dp(this, 26), Ui.dp(this, 24));
+
+        final TextView titleTv = Ui.label(this, "", Ui.tv(this) ? 32 : 22, 0xFFFFFFFF);
+        titleTv.setTypeface(null, android.graphics.Typeface.BOLD);
+        titleTv.setSingleLine(true);
+        titleTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        titleTv.setShadowLayer(8f, 0f, 2f, 0xCC000000);
+        info.addView(titleTv);
+        info.addView(Ui.gap(this, 6));
+
+        final LinearLayout metaRow = Ui.row(this);
+        metaRow.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView typeBadge = Ui.label(this, "", 11, Ui.ON_WHITE);
+        typeBadge.setTypeface(null, android.graphics.Typeface.BOLD);
+        typeBadge.setBackground(Ui.rounded(this, 0xEBFFFFFF, 0, 0, 5));
+        typeBadge.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
+        metaRow.addView(typeBadge);
+        final TextView metaTv = Ui.label(this, "", 12, 0xE6F5F5F7);
+        metaTv.setTypeface(null, android.graphics.Typeface.BOLD);
+        metaTv.setPadding(Ui.dp(this, 8), 0, 0, 0);
+        metaTv.setShadowLayer(4f, 0f, 1f, 0xAA000000);
+        metaRow.addView(metaTv);
+        info.addView(metaRow);
+        info.addView(Ui.gap(this, 6));
+
+        final TextView descTv = Ui.label(this, "", 13, 0xDCF5F5F7);
+        descTv.setMaxLines(2);
+        descTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        descTv.setLineSpacing(Ui.dp(this, 3), 1);
+        descTv.setShadowLayer(4f, 0f, 1f, 0xAA000000);
+        info.addView(descTv, new LinearLayout.LayoutParams(Ui.dp(this, Ui.tv(this) ? 440 : 280), -2));
+        info.addView(Ui.gap(this, 14));
+
+        LinearLayout btnRow = Ui.row(this);
+        btnRow.setClipChildren(false);
+        btnRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        final Button detailBtn = new Button(this);
+        detailBtn.setAllCaps(false);
+        detailBtn.setText("ⓘ  详情");
+        detailBtn.setTextSize(14);
+        detailBtn.setTypeface(null, android.graphics.Typeface.BOLD);
+        detailBtn.setPadding(Ui.dp(this, 22), 0, Ui.dp(this, 24), 0);
+        detailBtn.setId(View.generateViewId());
+        android.graphics.drawable.StateListDrawable dBg = new android.graphics.drawable.StateListDrawable();
+        dBg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0x88FFFFFF, 2, 999));
+        dBg.addState(new int[]{}, Ui.rounded(this, 0xE6FFFFFF, 0, 0, 999));
+        detailBtn.setBackground(dBg);
+        detailBtn.setTextColor(Ui.ON_WHITE);
+        Ui.focusable(detailBtn, this);
+        Ui.plain(detailBtn);
+        if (topNavAnchor != null) detailBtn.setNextFocusUpId(topNavAnchor.getId());
+        detailBtn.setOnFocusChangeListener((v, focused) -> { if (Ui.tv(this)) Ui.focusLift(v, focused, 1.06f); });
+        detailBtn.setOnClickListener(v -> {
+            if (!heroPool.isEmpty()) open(heroPool.get(libHeroIdx % heroPool.size()));
+        });
+        detailBtnOut[0] = detailBtn;
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 40));
+        dlp.setMargins(0, 0, Ui.dp(this, 10), 0);
+        btnRow.addView(detailBtn, dlp);
+
+        // 底部居中 8 点轮播指示器
+        final LinearLayout dotsPill = Ui.row(this);
+        dotsPill.setGravity(Gravity.CENTER);
+        dotsPill.setBackground(Ui.rounded(this, 0x880B0E16, 0x22FFFFFF, 1, 999));
+        dotsPill.setPadding(Ui.dp(this, 10), Ui.dp(this, 5), Ui.dp(this, 10), Ui.dp(this, 5));
+        final List<View> dotViews = new ArrayList<>();
+        for (int i = 0; i < heroPool.size(); i++) {
+            View dot = new View(this);
+            LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(Ui.dp(this, 6), Ui.dp(this, 6));
+            dotLp.setMargins(Ui.dp(this, 3), 0, Ui.dp(this, 3), 0);
+            dotsPill.addView(dot, dotLp);
+            dotViews.add(dot);
+        }
+
+        final Runnable[] renderSlide = {null};
+        renderSlide[0] = () -> {
+            int cur = ((libHeroIdx % heroPool.size()) + heroPool.size()) % heroPool.size();
+            libHeroIdx = cur;
+            Catalog.Item item = heroPool.get(cur);
+            String pic = !item.backdrop.isEmpty() ? item.backdrop : item.poster;
+            if (!pic.isEmpty()) Images.loadHd(MainActivity.this, pic, bgImg, 1920, 1080);
+            titleTv.setText(item.title);
+            boolean isTv = "series".equals(item.group) || item.category.contains("剧") || item.category.contains("漫");
+            typeBadge.setText(isTv ? "电视剧" : "电影");
+            List<String> mp = new ArrayList<>();
+            if (!item.year.isEmpty()) mp.add(item.year);
+            if (!item.category.isEmpty()) mp.add(item.category);
+            if (!item.remarks.isEmpty()) mp.add(item.remarks);
+            metaTv.setText(android.text.TextUtils.join("  ·  ", mp));
+            String sum = item.summary == null ? "" : item.summary.replaceAll("\\s+", " ").trim();
+            descTv.setText(sum.isEmpty() ? (item.sourceName + " · 4K 杜比视界直连播放") : sum);
+            for (int k = 0; k < dotViews.size(); k++) {
+                boolean active = (k == cur);
+                dotViews.get(k).setBackground(Ui.rounded(MainActivity.this, active ? 0xFFFFFFFF : 0x55FFFFFF, 0, 0, 999));
+                LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) dotViews.get(k).getLayoutParams();
+                lp.width = Ui.dp(MainActivity.this, active ? 16 : 6);
+                dotViews.get(k).setLayoutParams(lp);
+            }
+        };
+
+        if (heroPool.size() > 1) {
+            Button prevSlide = Ui.softIcon(this, "retry", "切换上一部", () -> { libHeroIdx = (libHeroIdx - 1 + heroPool.size()) % heroPool.size(); renderSlide[0].run(); });
+            prevSlide.setText("");
+            prevSlide.setMinimumWidth(0); prevSlide.setMinWidth(0);
+            prevSlide.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+            if (topNavAnchor != null) prevSlide.setNextFocusUpId(topNavAnchor.getId());
+            btnRow.addView(prevSlide, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
+
+            Button nextSlide = Ui.softIcon(this, "next", "下一部推荐", () -> { libHeroIdx = (libHeroIdx + 1) % heroPool.size(); renderSlide[0].run(); });
+            nextSlide.setText("");
+            nextSlide.setMinimumWidth(0); nextSlide.setMinWidth(0);
+            nextSlide.setPadding(Ui.dp(this, 10), 0, Ui.dp(this, 10), 0);
+            if (topNavAnchor != null) nextSlide.setNextFocusUpId(topNavAnchor.getId());
+            LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40));
+            nLp.leftMargin = Ui.dp(this, 8);
+            btnRow.addView(nextSlide, nLp);
+        }
+
+        info.addView(btnRow);
+        hero.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM | Gravity.START));
+
+        if (heroPool.size() > 1) {
+            FrameLayout.LayoutParams dplp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            dplp.bottomMargin = Ui.dp(this, 10);
+            hero.addView(dotsPill, dplp);
+        }
+
+        renderSlide[0].run();
+        return hero;
+    }
+
+    /** 媒体库独立搜索视图（本地秒搜 + Emby 服务端实时检索，与全网在线点播搜索完全隔离）。 */
+    private void renderLibrarySearchView(List<Catalog.Item> mountScoped, String activeMountLabel, View topNavAnchor, LinearLayout floatingTopNav) {
+        LinearLayout searchBar = Ui.row(this);
+        searchBar.setGravity(Gravity.CENTER_VERTICAL);
+        searchBar.setPadding(Ui.dp(this, 12), Ui.dp(this, 4), Ui.dp(this, 12), Ui.dp(this, 10));
+
+        EditText qInput = Ui.input(this, "在「" + activeMountLabel + "」中搜索片名、年份或分类…");
+        qInput.setText(libSearchQuery);
+        qInput.setId(View.generateViewId());
+        if (topNavAnchor != null) qInput.setNextFocusUpId(topNavAnchor.getId());
+        LinearLayout.LayoutParams ilp = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
+        ilp.setMargins(0, 0, Ui.dp(this, 10), 0);
+        searchBar.addView(qInput, ilp);
+
+        final int token = generation;
+        Runnable doLibSearch = () -> {
+            String q = qInput.getText().toString().trim();
+            libSearchQuery = q;
+            List<Catalog.Item> matched = new ArrayList<>();
+            Set<String> seen = new HashSet<>();
+            String lowQ = q.toLowerCase(Locale.ROOT);
+            for (Catalog.Item it : mountScoped) {
+                if (lowQ.isEmpty()
+                        || it.title.toLowerCase(Locale.ROOT).contains(lowQ)
+                        || it.category.toLowerCase(Locale.ROOT).contains(lowQ)
+                        || it.year.contains(lowQ)) {
+                    if (seen.add(Catalog.titleKey(it.title))) matched.add(it);
+                }
+            }
+            shown.clear();
+            shown.addAll(matched);
+            refresh();
+            status.setText(q.isEmpty()
+                    ? (activeMountLabel + " · 输入关键词搜索个人媒体库（共 " + mountScoped.size() + " 部）")
+                    : ("媒体库搜索「" + q + "」· 本地命中 " + matched.size() + " 部，正在联机查询 Emby…"));
+            if (!q.isEmpty()) {
+                tasks.add(workers.submit(() -> {
+                    List<Catalog.Item> remote = MediaLibraryManager.searchEmby(store, activeMountFilter, q);
+                    runOnUiThread(() -> {
+                        if (!current(token) || !"library".equals(page) || !"search".equals(activeLibNav)) return;
+                        int added = 0;
+                        for (Catalog.Item r : remote) {
+                            if (seen.add(Catalog.titleKey(r.title))) {
+                                shown.add(r);
+                                added++;
+                            }
+                        }
+                        if (added > 0) refresh();
+                        status.setText("媒体库搜索「" + q + "」· 共找到 " + shown.size() + " 部匹配影片");
+                    });
+                }));
+            }
+        };
+
+        Button searchBtn = Ui.actionPrimary(this, "search", "搜索媒体库", doLibSearch);
+        searchBtn.setId(View.generateViewId());
+        if (topNavAnchor != null) searchBtn.setNextFocusUpId(topNavAnchor.getId());
+        searchBar.addView(searchBtn);
+
+        Button clearBtn = Ui.soft(this, "清空", () -> { qInput.setText(""); doLibSearch.run(); });
+        clearBtn.setId(View.generateViewId());
+        if (topNavAnchor != null) clearBtn.setNextFocusUpId(topNavAnchor.getId());
+        ((LinearLayout.LayoutParams) clearBtn.getLayoutParams()).leftMargin = Ui.dp(this, 8);
+        searchBar.addView(clearBtn);
+
+        qInput.setOnEditorActionListener((v, actionId, event) -> { doLibSearch.run(); return true; });
+        content.addView(searchBar);
+
+        shown.clear();
         createGrid();
         list.setId(View.generateViewId());
+        wireRowDownFocus(floatingTopNav, qInput.getId());
+        qInput.setNextFocusDownId(list.getId());
+        searchBtn.setNextFocusDownId(list.getId());
+        clearBtn.setNextFocusDownId(list.getId());
+        list.setNextFocusUpId(qInput.getId());
+        doLibSearch.run();
+    }
 
-        // 明确绑定上下左右焦点链：从「全部媒体库 ▾」往下按必进分类栏，分类栏往下按必进海报墙，绝不跳回左侧「电视台」
-        int firstCatId = catButtons.isEmpty() ? list.getId() : catButtons.get(0).getId();
-        dropBtn.setNextFocusDownId(firstCatId);
-        if (refreshBtn != null) refreshBtn.setNextFocusDownId(firstCatId);
-        settingsBtn.setNextFocusDownId(firstCatId);
-        for (Button cb : catButtons) {
-            cb.setNextFocusDownId(list.getId());
+    private List<Catalog.Item> buildLibraryResumeList() {
+        List<Catalog.Item> out = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Catalog.Item it : store.cached(MediaLibraryManager.RESUME_KEY)) {
+            if (activeMountFilter.isEmpty() || it.source.endsWith(":" + activeMountFilter)) {
+                if (seen.add(Catalog.titleKey(it.title))) out.add(it);
+            }
         }
-        list.setNextFocusUpId(firstCatId);
+        for (Catalog.Item h : store.items("history")) {
+            if ((h.source.startsWith("emby:") || h.source.startsWith("cloud:"))
+                    && (activeMountFilter.isEmpty() || h.source.endsWith(":" + activeMountFilter))) {
+                if (seen.add(Catalog.titleKey(Catalog.seriesTitle(h)))) {
+                    h.resumeMs = store.position(h.url);
+                    out.add(h);
+                }
+            }
+        }
+        return out;
+    }
 
-        refresh();
-        status.setText(activeName + " · " + activeLibraryCategory + " · 共 " + shown.size() + " 部影片 · 刷新刮削可同步 Emby 最新分类");
+    /** 仿 Infuse / SenPlayer 「继续观看」16:9 无边框阴影宽卡片（纯圆角海报 + 底部渐变进度时间戳）。 */
+    private View buildContinueWatchingCard(Catalog.Item item) {
+        FrameLayout card = new FrameLayout(this);
+        Ui.clipRound(card, 14);
+        if (Build.VERSION.SDK_INT >= 21) card.setElevation(Ui.dp(this, 10));
+        Ui.focusable(card, this);
+        card.setClickable(true);
+        card.setContentDescription(item.title);
+        card.setOnClickListener(v -> open(item));
+
+        ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        String pic = !item.backdrop.isEmpty() ? item.backdrop : item.poster;
+        if (!pic.isEmpty()) Images.loadHd(this, pic, img, 800, 450);
+        card.addView(img, new FrameLayout.LayoutParams(-1, Ui.dp(this, Ui.tv(this) ? 156 : 120)));
+
+        View shade = new View(this);
+        shade.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xD8080B10, 0x44080B10, 0x00080B10}));
+        card.addView(shade, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout info = Ui.column(this);
+        info.setPadding(Ui.dp(this, 12), 0, Ui.dp(this, 12), Ui.dp(this, 10));
+        TextView t = Ui.label(this, Catalog.seriesTitle(item), 15, 0xFFFFFFFF);
+        t.setTypeface(null, android.graphics.Typeface.BOLD);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(t);
+
+        String posText = "";
+        long ms = item.resumeMs > 0 ? item.resumeMs : store.position(item.url);
+        if (ms > 0) {
+            long s = ms / 1000;
+            long hh = s / 3600, mm = (s % 3600) / 60, ss = s % 60;
+            posText = hh > 0 ? String.format(Locale.US, "%02d:%02d:%02d", hh, mm, ss) : String.format(Locale.US, "%02d:%02d", mm, ss);
+        }
+        String subStr = "▶  " + (posText.isEmpty() ? "" : (posText + " · ")) + (item.remarks.isEmpty() ? item.sourceName : item.remarks);
+        TextView sub = Ui.label(this, subStr, 11, 0xFF7CE8A0);
+        sub.setTypeface(null, android.graphics.Typeface.BOLD);
+        sub.setSingleLine(true);
+        info.addView(sub);
+        card.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+
+        // 仅聚焦时浮现极细柔和白光晕，常态零边框
+        View rim = new View(this);
+        android.graphics.drawable.StateListDrawable fg = new android.graphics.drawable.StateListDrawable();
+        android.graphics.drawable.GradientDrawable fRim = new android.graphics.drawable.GradientDrawable();
+        fRim.setColor(0x00000000);
+        fRim.setCornerRadius(Ui.dp(this, 14));
+        fRim.setStroke(Ui.dp(this, 2), 0xE6FFFFFF);
+        fg.addState(new int[]{android.R.attr.state_focused}, fRim);
+        fg.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
+        rim.setBackground(fg);
+        rim.setDuplicateParentStateEnabled(true);
+        card.addView(rim, new FrameLayout.LayoutParams(-1, -1));
+
+        card.setOnFocusChangeListener((v, focused) -> {
+            if (Ui.tv(this)) {
+                Ui.focusLift(v, focused, 1.06f);
+                if (Build.VERSION.SDK_INT >= 21) v.setElevation(Ui.dp(this, focused ? 22 : 10));
+            }
+        });
+        return card;
+    }
+
+    /** 仿 Infuse / SenPlayer 「我的媒体」分类卡片（无外框纯圆角阴影，点击直达对应 Emby 分类库）。 */
+    private View buildMediaCategoryCard(String name, int count, String coverUrl, int colorIdx, Runnable onClick) {
+        LinearLayout wrap = Ui.column(this);
+        wrap.setClipChildren(false);
+        wrap.setClipToPadding(false);
+        Ui.focusable(wrap, this);
+        wrap.setClickable(true);
+        wrap.setOnClickListener(v -> onClick.run());
+
+        int[][] palettes = {
+                {0xFF1F7A8C, 0xFF134857},
+                {0xFF9C7A54, 0xFF634C34},
+                {0xFF5D6B82, 0xFF394252},
+                {0xFF6B5B95, 0xFF42365E},
+                {0xFF3B6E5C, 0xFF234237}
+        };
+        int[] pal = palettes[Math.abs(colorIdx) % palettes.length];
+
+        FrameLayout box = new FrameLayout(this);
+        Ui.clipRound(box, 14);
+        if (Build.VERSION.SDK_INT >= 21) box.setElevation(Ui.dp(this, 10));
+        box.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.TL_BR, pal));
+
+        ImageView img = new ImageView(this);
+        img.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if (coverUrl != null && !coverUrl.isEmpty()) Images.load(this, coverUrl, img);
+        box.addView(img, new FrameLayout.LayoutParams(-1, -1));
+
+        View tint = new View(this);
+        tint.setBackground(new android.graphics.drawable.GradientDrawable(
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0xCC0D111A, 0x660D111A, 0x220D111A}));
+        box.addView(tint, new FrameLayout.LayoutParams(-1, -1));
+
+        LinearLayout inner = Ui.column(this);
+        inner.setGravity(Gravity.CENTER_VERTICAL);
+        inner.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, 16), Ui.dp(this, 12));
+        TextView big = Ui.label(this, name, 17, 0xFFFFFFFF);
+        big.setTypeface(null, android.graphics.Typeface.BOLD);
+        big.setMaxLines(2);
+        big.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        big.setShadowLayer(4f, 0f, 1f, 0xAA000000);
+        inner.addView(big);
+        TextView cnt = Ui.label(this, count + " 部", 12, 0xCCF5F5F7);
+        cnt.setPadding(0, Ui.dp(this, 4), 0, 0);
+        inner.addView(cnt);
+        box.addView(inner, new FrameLayout.LayoutParams(-1, -1));
+
+        View rim = new View(this);
+        android.graphics.drawable.StateListDrawable fg = new android.graphics.drawable.StateListDrawable();
+        android.graphics.drawable.GradientDrawable fRim = new android.graphics.drawable.GradientDrawable();
+        fRim.setColor(0x00000000);
+        fRim.setCornerRadius(Ui.dp(this, 14));
+        fRim.setStroke(Ui.dp(this, 2), 0xE6FFFFFF);
+        fg.addState(new int[]{android.R.attr.state_focused}, fRim);
+        fg.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
+        rim.setBackground(fg);
+        rim.setDuplicateParentStateEnabled(true);
+        box.setDuplicateParentStateEnabled(true);
+        box.addView(rim, new FrameLayout.LayoutParams(-1, -1));
+
+        wrap.addView(box, new LinearLayout.LayoutParams(-1, Ui.dp(this, Ui.tv(this) ? 124 : 98)));
+        TextView cap = Ui.label(this, name, 13, 0xE6F5F5F7);
+        cap.setGravity(Gravity.CENTER);
+        cap.setSingleLine(true);
+        cap.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        cap.setPadding(0, Ui.dp(this, 6), 0, 0);
+        wrap.addView(cap);
+
+        wrap.setOnFocusChangeListener((v, focused) -> {
+            if (Ui.tv(this)) {
+                Ui.focusLift(v, focused, 1.06f);
+                if (Build.VERSION.SDK_INT >= 21) box.setElevation(Ui.dp(this, focused ? 22 : 10));
+            }
+        });
+        return wrap;
     }
 
     /** 媒体库统一整合下拉菜单：一个入口切换全部 Emby / 网盘 / WebDAV 源，或新增/编辑/移除挂载。 */

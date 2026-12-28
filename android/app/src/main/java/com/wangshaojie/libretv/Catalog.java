@@ -8,21 +8,46 @@ import java.util.regex.*;
 /** Portable parsers: shared phone/TV data model, no Android framework dependencies. */
 public final class Catalog {
     private Catalog() {}
+    public static final class SubtitleTrack {
+        public String label = "", lang = "", url = "", mime = "text/vtt";
+        public JSONObject json() {
+            JSONObject j = new JSONObject();
+            try { j.put("label", label).put("lang", lang).put("url", url).put("mime", mime); } catch (JSONException ignored) {}
+            return j;
+        }
+        public static SubtitleTrack from(JSONObject j) {
+            SubtitleTrack s = new SubtitleTrack();
+            if (j == null) return s;
+            s.label = j.optString("label", "");
+            s.lang = j.optString("lang", "");
+            s.url = j.optString("url", "");
+            s.mime = j.optString("mime", "text/vtt");
+            return s;
+        }
+    }
+
     public static final class Item {
         public String title="", url="", group="", source="", sourceName="", vodId="",poster="",backdrop="",summary="",rating="",year="",remarks="",category="";
         public boolean live;
         public boolean ipv6;
+        public long resumeMs = 0L;
         public final Map<String,String> headers = new LinkedHashMap<>();
         public final List<String> backupUrls = new ArrayList<>();
+        public final List<SubtitleTrack> subtitles = new ArrayList<>();
 
         public JSONObject json() {
             JSONObject j=new JSONObject();
             try {
                 j.put("title",title).put("url",url).put("group",group).put("source",source).put("sourceName",sourceName)
-                 .put("vodId",vodId).put("live",live).put("ipv6",ipv6).put("headers",new JSONObject(headers))
+                 .put("vodId",vodId).put("live",live).put("ipv6",ipv6).put("resumeMs",resumeMs).put("headers",new JSONObject(headers))
                  .put("poster",poster).put("backdrop",backdrop).put("summary",summary).put("rating",rating).put("year",year)
                  .put("remarks",remarks).put("category",category);
                 if(!backupUrls.isEmpty()) j.put("backupUrls", new JSONArray(backupUrls));
+                if(!subtitles.isEmpty()) {
+                    JSONArray sa = new JSONArray();
+                    for(SubtitleTrack s : subtitles) sa.put(s.json());
+                    j.put("subtitles", sa);
+                }
             } catch(JSONException e) { throw new IllegalStateException(e); }
             return j;
         }
@@ -30,6 +55,7 @@ public final class Catalog {
             Item i=new Item(); i.title=j.optString("title"); i.url=j.optString("url"); i.group=j.optString("group");
             i.source=j.optString("source");i.sourceName=j.optString("sourceName");i.vodId=j.optString("vodId");i.live=j.optBoolean("live");
             i.ipv6=j.optBoolean("ipv6", isIpv6Literal(i.url));
+            i.resumeMs=j.optLong("resumeMs", 0L);
             i.poster=j.optString("poster");i.backdrop=j.optString("backdrop");i.summary=j.optString("summary");i.rating=j.optString("rating");i.year=j.optString("year");i.remarks=j.optString("remarks");i.category=j.optString("category");
             JSONObject h=j.optJSONObject("headers");if(h!=null)for(Iterator<String> k=h.keys();k.hasNext();){String key=k.next();i.headers.put(key,h.optString(key));}
             JSONArray bu=j.optJSONArray("backupUrls");
@@ -37,6 +63,13 @@ public final class Catalog {
                 for(int n=0;n<bu.length();n++){
                     String u=bu.optString(n,"").trim();
                     if(!u.isEmpty()&&!u.equals(i.url)&&!i.backupUrls.contains(u))i.backupUrls.add(u);
+                }
+            }
+            JSONArray sa=j.optJSONArray("subtitles");
+            if(sa!=null){
+                for(int n=0;n<sa.length();n++){
+                    JSONObject sj=sa.optJSONObject(n);
+                    if(sj!=null) i.subtitles.add(SubtitleTrack.from(sj));
                 }
             }
             return i;

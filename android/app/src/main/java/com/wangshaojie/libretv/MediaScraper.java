@@ -471,6 +471,44 @@ public final class MediaScraper {
         return map;
     }
 
+    /** 拉取 TMDB 10 部同类推荐影片/剧集（优先 recommendations，不足时补充 similar）。 */
+    public static List<Catalog.Item> fetchTmdbSimilar(Store store, int tmdbId, String mediaType) {
+        List<Catalog.Item> out = new ArrayList<>();
+        String apiKey = effectiveTmdbKey(store);
+        if (tmdbId <= 0 || apiKey.isEmpty()) return out;
+        String kind = "tv".equals(mediaType) ? "tv" : "movie";
+        Set<String> seen = new HashSet<>();
+        for (String endpoint : new String[]{"recommendations", "similar"}) {
+            if (out.size() >= 10) break;
+            try {
+                String url = "https://api.themoviedb.org/3/" + kind + "/" + tmdbId + "/" + endpoint
+                        + "?api_key=" + URLEncoder.encode(apiKey, "UTF-8") + "&language=zh-CN&page=1";
+                JSONArray arr = new JSONObject(Net.get(url)).optJSONArray("results");
+                if (arr == null) continue;
+                for (int i = 0; i < arr.length() && out.size() < 10; i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    String title = o.optString("title", o.optString("name", "")).trim();
+                    if (title.isEmpty() || !seen.add(Catalog.titleKey(title))) continue;
+                    Catalog.Item it = new Catalog.Item();
+                    it.title = title;
+                    String pp = o.optString("poster_path", "");
+                    if (!pp.isEmpty()) it.poster = "https://image.tmdb.org/t/p/w500" + pp;
+                    String bp = o.optString("backdrop_path", "");
+                    if (!bp.isEmpty()) it.backdrop = "https://image.tmdb.org/t/p/original" + bp;
+                    double vote = o.optDouble("vote_average", 0);
+                    if (vote > 0.1) it.rating = String.format(Locale.US, "%.1f", vote);
+                    String date = o.optString("release_date", o.optString("first_air_date", ""));
+                    if (date.length() >= 4) it.year = date.substring(0, 4);
+                    it.summary = o.optString("overview", "");
+                    it.category = "tv".equals(kind) ? "剧集" : "电影";
+                    out.add(it);
+                }
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
     public static String fetchHdBackdrop(Store store, String title, String year, boolean isSeries) {
         return fetchRichArtwork(store, title, year, isSeries).backdrop;
     }

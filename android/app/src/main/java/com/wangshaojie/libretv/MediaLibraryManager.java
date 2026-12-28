@@ -20,6 +20,8 @@ public final class MediaLibraryManager {
 
     public static final String MOUNTS_KEY = "media-mounts";
     public static final String CACHE_KEY = "media-library-cache";
+    public static final String RESUME_KEY = "media-emby-resume";
+    public static final String VIEWS_KEY = "media-emby-views";
     public static final String SERIES_EP_PREFIX = "media-series-eps:";
 
     public static final String TYPE_EMBY = "emby";
@@ -182,11 +184,21 @@ public final class MediaLibraryManager {
         String uid = URLEncoder.encode(m.userId, "UTF-8");
         List<Catalog.Item> all = new ArrayList<>();
 
-        // 优先拉取 Emby 服务端建好的原生媒体库分类（/Users/{id}/Views，如电影 / 电视剧 / 动漫 / 4K专区等）
+        // 优先拉取 Emby 服务端「继续观看」（/Users/{id}/Items/Resume）
+        try {
+            String resumeUrl = base + "/Users/" + uid + "/Items/Resume?Recursive=true&Limit=16"
+                    + "&Fields=Overview,MediaSources,ProductionYear,CommunityRating,BackdropImageTags,UserData";
+            String rJson = httpRequest("GET", resumeUrl, embyHeaders(m.token), null);
+            List<Catalog.Item> resumed = parseEmbyItems(rJson, m, "继续观看");
+            if (!resumed.isEmpty()) store.cache(RESUME_KEY, resumed);
+        } catch (Exception ignored) {}
+
+        // 优先拉取 Emby 服务端建好的原生媒体库分类（/Users/{id}/Views，如电视剧追更|新剧、电影、动漫等）
         try {
             String viewsJson = httpRequest("GET", base + "/Users/" + uid + "/Views", embyHeaders(m.token), null);
             JSONArray views = new JSONObject(viewsJson).optJSONArray("Items");
             if (views != null && views.length() > 0) {
+                JSONArray savedViews = new JSONArray();
                 Set<String> seenIds = new HashSet<>();
                 for (int i = 0; i < views.length(); i++) {
                     JSONObject v = views.optJSONObject(i);
@@ -197,11 +209,18 @@ public final class MediaLibraryManager {
                     if (vid.isEmpty() || vName.isEmpty()) continue;
                     if ("music".equals(colType) || "books".equals(colType) || "livetv".equals(colType)
                             || "playlists".equals(colType) || "photos".equals(colType)) continue;
+                    try {
+                        savedViews.put(new JSONObject()
+                                .put("id", vid)
+                                .put("name", vName)
+                                .put("mountId", m.id)
+                                .put("cover", base + "/Items/" + vid + "/Images/Primary?maxWidth=640&quality=88&api_key=" + m.token));
+                    } catch (Exception ignored) {}
                     if (cb != null) cb.onProgress("正在扫描 Emby「" + vName + "」…");
                     String url = base + "/Users/" + uid + "/Items?ParentId=" + URLEncoder.encode(vid, "UTF-8")
                             + "&Recursive=true&IncludeItemTypes=Movie,Series"
-                            + "&Fields=Overview,MediaSources,ProductionYear,CommunityRating,Genres,Path,BackdropImageTags"
-                            + "&SortBy=DateCreated&SortOrder=Descending&Limit=250";
+                            + "&Fields=Overview,MediaSources,ProductionYear,CommunityRating,Genres,Path,BackdropImageTags,UserData"
+                            + "&SortBy=DateCreated&SortOrder=Descending&Limit=200";
                     try {
                         String json = httpRequest("GET", url, embyHeaders(m.token), null);
                         List<Catalog.Item> viewItems = parseEmbyItems(json, m, vName);
@@ -210,6 +229,7 @@ public final class MediaLibraryManager {
                         }
                     } catch (Exception ignored) {}
                 }
+                if (savedViews.length() > 0) store.put(VIEWS_KEY, savedViews);
                 if (!all.isEmpty()) return all;
             }
         } catch (Exception ignored) {}
@@ -241,8 +261,12 @@ public final class MediaLibraryManager {
             if (id.isEmpty() || name.isEmpty()) continue;
 
             Catalog.Item item = new Catalog.Item();
-            item.title = name;
-            item.vodId = id;
+            boolean isEpisode = "Episode".equalsIgnoreCase(itemType);
+            String seriesName = obj.optString("SeriesName", "");
+            int sNum = obj.optInt("ParentIndexNumber", 0);
+            int eNum = obj.optInt("IndexNumber", 0);
+            item.title = (isEpisode && !seriesName.isEmpty()) ? seriesName : name;
+            item.vodId = isEpisode && !obj.optString("SeriesId", "").isEmpty() ? obj.optString("SeriesId") : id;
             item.source = "emby:" + m.id;
             item.sourceName = m.name;
             item.year = obj.optInt("ProductionYear", 0) > 0 ? String.valueOf(obj.optInt("ProductionYear")) : "";
@@ -253,20 +277,38 @@ public final class MediaLibraryManager {
                     ? viewCategory
                     : ("Series".equalsIgnoreCase(itemType) ? "电视剧" : "电影");
             item.group = "Series".equalsIgnoreCase(itemType) ? "series" : "movie";
-            item.poster = base + "/Items/" + id + "/Images/Primary?maxHeight=600&quality=88&api_key=" + m.token;
-            JSONArray backdrops = obj.optJSONArray("BackdropImageTags");
-            if (backdrops != null && backdrops.length() > 0) {
-                item.backdrop = base + "/Items/" + id + "/Images/Backdrop/0?maxWidth=1920&quality=90&api_key=" + m.token;
+
+            JSONObject userData = obj.optJSONObject("UserData");
+            if (userData != null) {
+                long ticks = userData.optLong("PlaybackPositionTicks", 0L);
+                if (ticks > 0) item.resumeMs = ticks / 10000L;
+            }
+
+            if (isEpisode && !obj.optString("SeriesId", "").isEmpty()) {
+                String sid = obj.optString("SeriesId");
+                item.poster = base + "/Items/" + sid + "/Images/Primary?maxHeight=600&quality=88&api_key=" + m.token;
+                item.backdrop = base + "/Items/" + sid + "/Images/Backdrop/0?maxWidth=1280&quality=90&api_key=" + m.token;
             } else {
-                item.backdrop = base + "/Items/" + id + "/Images/Primary?maxWidth=1280&quality=90&api_key=" + m.token;
+                item.poster = base + "/Items/" + id + "/Images/Primary?maxHeight=600&quality=88&api_key=" + m.token;
+                JSONArray backdrops = obj.optJSONArray("BackdropImageTags");
+                if (backdrops != null && backdrops.length() > 0) {
+                    item.backdrop = base + "/Items/" + id + "/Images/Backdrop/0?maxWidth=1920&quality=90&api_key=" + m.token;
+                } else {
+                    item.backdrop = base + "/Items/" + id + "/Images/Primary?maxWidth=1280&quality=90&api_key=" + m.token;
+                }
             }
 
             String tech = extractEmbyTechTags(obj);
-            if ("Movie".equalsIgnoreCase(itemType)) {
+            if ("Movie".equalsIgnoreCase(itemType) || isEpisode) {
                 item.url = buildEmbyDirectStreamUrl(base, id, obj, m.token);
                 item.headers.put("X-Emby-Token", m.token);
+                extractEmbySubtitles(base, id, obj, m.token, item.subtitles);
             }
-            item.remarks = tech.isEmpty() ? m.name : tech;
+            if (isEpisode && sNum > 0 && eNum > 0) {
+                item.remarks = "S" + sNum + ", E" + eNum + (tech.isEmpty() ? "" : (" · " + tech));
+            } else {
+                item.remarks = tech.isEmpty() ? m.name : tech;
+            }
             out.add(item);
         }
         return out;
@@ -321,6 +363,7 @@ public final class MediaLibraryManager {
             item.title = series.title + " · " + label;
             item.url = buildEmbyDirectStreamUrl(base, eid, ep, m.token);
             item.headers.put("X-Emby-Token", m.token);
+            extractEmbySubtitles(base, eid, ep, m.token, item.subtitles);
             item.poster = base + "/Items/" + eid + "/Images/Primary?maxWidth=640&quality=88&api_key=" + m.token;
             item.backdrop = series.backdrop;
             item.summary = ep.optString("Overview", "");
@@ -332,6 +375,70 @@ public final class MediaLibraryManager {
             item.sourceName = series.sourceName;
             item.vodId = eid;
             out.add(item);
+        }
+        return out;
+    }
+
+    /** 提取 Emby 服务端全部多国文本字幕轨（外挂与可转 VTT 字幕），带标准语言标识。 */
+    private static void extractEmbySubtitles(String base, String itemId, JSONObject obj, String token, List<Catalog.SubtitleTrack> out) {
+        JSONArray sources = obj.optJSONArray("MediaSources");
+        if (sources == null || sources.length() == 0) return;
+        JSONObject ms = sources.optJSONObject(0);
+        if (ms == null) return;
+        String msId = ms.optString("Id", itemId);
+        JSONArray streams = ms.optJSONArray("MediaStreams");
+        if (streams == null) return;
+        for (int i = 0; i < streams.length(); i++) {
+            JSONObject st = streams.optJSONObject(i);
+            if (st == null || !"Subtitle".equalsIgnoreCase(st.optString("Type"))) continue;
+            if (!st.optBoolean("IsTextSubtitleStream", false) && !st.optBoolean("IsExternal", false)) continue;
+            int idx = st.optInt("Index", -1);
+            if (idx < 0) continue;
+            Catalog.SubtitleTrack tr = new Catalog.SubtitleTrack();
+            tr.lang = st.optString("Language", "und");
+            String dt = st.optString("DisplayTitle", st.optString("Title", ""));
+            tr.label = dt.isEmpty() ? tr.lang : dt;
+            tr.mime = "text/vtt";
+            tr.url = base + "/Videos/" + itemId + "/" + msId + "/Subtitles/" + idx + "/Stream.vtt?api_key=" + token;
+            out.add(tr);
+        }
+    }
+
+    /** 拉取 Emby 服务端 10 部原生同类推荐影片（可直接点进播放）。 */
+    public static List<Catalog.Item> loadEmbySimilar(Store store, String mountId, String itemId) {
+        try {
+            Mount m = findMount(store, mountId);
+            if (m == null || itemId == null || itemId.isEmpty()) return Collections.emptyList();
+            authenticateEmby(m);
+            String base = trimTrailingSlash(m.url);
+            String url = base + "/Items/" + URLEncoder.encode(itemId, "UTF-8")
+                    + "/Similar?UserId=" + URLEncoder.encode(m.userId, "UTF-8")
+                    + "&Limit=10&Fields=Overview,MediaSources,ProductionYear,CommunityRating,BackdropImageTags";
+            String json = httpRequest("GET", url, embyHeaders(m.token), null);
+            return parseEmbyItems(json, m, "同类推荐");
+        } catch (Exception ignored) {
+            return Collections.emptyList();
+        }
+    }
+
+    /** 在所有已挂载 Emby 服务器上执行实时服务端关键词搜索（独立于在线点播源）。 */
+    public static List<Catalog.Item> searchEmby(Store store, String onlyMountId, String keyword) {
+        List<Catalog.Item> out = new ArrayList<>();
+        if (keyword == null || keyword.trim().isEmpty()) return out;
+        String q = keyword.trim();
+        for (Mount m : loadMounts(store)) {
+            if (!TYPE_EMBY.equals(m.type)) continue;
+            if (onlyMountId != null && !onlyMountId.isEmpty() && !onlyMountId.equals(m.id)) continue;
+            try {
+                authenticateEmby(m);
+                String base = trimTrailingSlash(m.url);
+                String url = base + "/Users/" + URLEncoder.encode(m.userId, "UTF-8")
+                        + "/Items?Recursive=true&IncludeItemTypes=Movie,Series&SearchTerm="
+                        + URLEncoder.encode(q, "UTF-8")
+                        + "&Limit=40&Fields=Overview,MediaSources,ProductionYear,CommunityRating,BackdropImageTags";
+                String json = httpRequest("GET", url, embyHeaders(m.token), null);
+                out.addAll(parseEmbyItems(json, m, m.name));
+            } catch (Exception ignored) {}
         }
         return out;
     }

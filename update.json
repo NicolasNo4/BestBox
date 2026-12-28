@@ -1,17 +1,17 @@
 {
-  "versionCode": 57,
-  "versionName": "3.4.0-tv",
-  "tag": "v3.4.0",
-  "apkName": "BestBox-v3.4.0-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.4.0/BestBox-v3.4.0-tv.apk",
-  "sha256": "10ce68afd3c0ec68b5c480d1d160b9d56e4380872faa0854998691b58b7bed81",
-  "sizeBytes": 4359330,
+  "versionCode": 58,
+  "versionName": "3.5.0-tv",
+  "tag": "v3.5.0",
+  "apkName": "BestBox-v3.5.0-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.5.0/BestBox-v3.5.0-tv.apk",
+  "sha256": "4f6473c11f1e9e0ef77dacedb089b1c6b8fca764a0bfa1cf388d8e77bdcf7f2a",
+  "sizeBytes": 4377743,
   "publishedAt": "2026-12-28",
   "notes": [
-    "全新 Apple TV+ 景深液态玻璃质感 + tvOS 丝滑弹性光标动效：蓝紫影院光晕背景 + 三段镜面玻璃高光 + Overshoot 弹性上浮缩放 + Disney+ 侧栏缓动展收动画",
-    "完整保留 Emby 服务端原生分类类目（/Users/{id}/Views 逐库扫描）并彻底修复「全部媒体库 ▾」往下按跳出左侧栏的问题",
-    "播放器右下角全部图标弹窗改为「图标正上方锚定弹起」的 Infuse 磨砂气泡菜单，不再遮挡视频中央",
-    "新增 Infuse 字幕大小（0.8×～1.55×）、颜色（纯白/暖黄/冰蓝/浅灰）与阴影描边（柔和阴影/黑色粗描边/半透黑底/无阴影）实时自定义",
-    "彻底修复向右快进回跳 00:00 重播问题（Emby 容器后缀与 MediaSourceId 完整 Range 定位 + 缓冲期快进累加防归零 + CBR Seeking）"
+    "全新影院级个人媒体库首页：顶部悬浮磨砂玻璃胶囊导航 [ 首页 | 清单 | 媒体库 | 设置 | 🔍 ] + 8 部最新作品全屏推荐轮播 + 「继续观看」同步 + 「我的媒体」Emby 原生分类大卡 + 媒体库独立实时搜索（本地秒搜 + Emby 服务端 SearchTerm 直查）",
+    "全新纯净无边框阴影海报墙：去除海报卡片外层透明灰框与下方冗余文字，仅保留立体阴影 + 聚焦柔和浮起",
+    "全站统一全屏海报详情页（电影 / 剧集 / 媒体库全部统一）：左下角紧凑片名/评分/简介/操作按钮，选集卡片沉底露边，最下方新增 10 部「同类推荐」（Emby /Similar + TMDB 推荐）",
+    "播放器核心全面升级：修复播放/暂停圆形按钮拉伸变形与缓冲状态图标错位；快进改为关键帧就近定位 + 零回退缓冲实现秒级跳转；严格硬件解码优先（芯片硬解优先，不支持才自动回退软解）",
+    "全新 Infuse 级多国语言统一字幕引擎：自动挂载 Emby 多国语言外挂/文本字幕，规范化简中/繁中/英/日/韩/法/西/德等多语言名称，新增首选字幕语言、字幕位置与统一影院排版开关，彻底消除字幕大小/风格参差不齐"
   ]
 }

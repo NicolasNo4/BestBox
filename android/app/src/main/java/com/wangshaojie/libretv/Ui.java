@@ -939,19 +939,22 @@ final class Ui {
     }
 
     /**
-     * 暗夜影院海报卡：
-     *   圆角深灰卡片 + 8dp 圆角海报裁剪（无封面时自动呈现莫兰迪渐变动感首字封面）
-     *   + 深半透评分角标 + 聚焦细腻翠绿柔边 + 1.025x 平滑缩放。
+     * Infuse / Apple TV+ 纯净无边框阴影海报卡：
+     *   - 彻底去除外层透明灰框，海报直铺满圆角（12dp）并自带立体投影阴影；
+     *   - 聚焦时平滑弹性浮起（1.07x）+ 立体深阴影 + 仅在聚焦态出现极细柔和白光晕，常态零边框！
      */
     static View poster(Context c,Catalog.Item item,int width,Runnable click){
         LinearLayout card=column(c);
-        card.setBackground(focus());
-        card.setPadding(dp(c,4),dp(c,4),dp(c,4),dp(c,8));
+        card.setClipChildren(false);
+        card.setClipToPadding(false);
+        card.setBackground(null);
+        card.setPadding(dp(c,2),dp(c,2),dp(c,2),dp(c,4));
         focusable(card,c);card.setClickable(true);card.setContentDescription(item.title);
         card.setOnClickListener(v->click.run());
 
         FrameLayout art=new FrameLayout(c);
-        clipRound(art,8);
+        clipRound(art,12);
+        if(Build.VERSION.SDK_INT>=21)art.setElevation(dp(c,8));
 
         // 优雅莫兰迪首字占位层（层级固定：index 0 = placeholderBox, index 1 = image, index 2 = rating）
         LinearLayout placeholderBox=column(c);
@@ -980,7 +983,7 @@ final class Ui {
         String badgeText=cleanBadge(item.rating,item.year);
         TextView rating=label(c,badgeText,11,RATING);
         rating.setTypeface(null,Typeface.BOLD);
-        rating.setBackground(rounded(c,0xCC101318,0,0,6));
+        rating.setBackground(rounded(c,0xB8090B10,0,0,7));
         rating.setPadding(dp(c,7),dp(c,2),dp(c,7),dp(c,2));
         FrameLayout.LayoutParams badge=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.RIGHT);
         badge.setMargins(0,dp(c,6),dp(c,6),0);
@@ -992,27 +995,38 @@ final class Ui {
             boolean isDv=techTag.contains("DV");
             TextView tech=label(c,techTag,10,0xFFFFFFFF);
             tech.setTypeface(null,Typeface.BOLD);
-            tech.setBackground(rounded(c,isDv?0xCC7B2CBF:0xCC0A84FF,0,0,6));
+            tech.setBackground(rounded(c,isDv?0xCC7B2CBF:0xCC0A84FF,0,0,7));
             tech.setPadding(dp(c,6),dp(c,2),dp(c,6),dp(c,2));
             FrameLayout.LayoutParams tlp=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
             tlp.setMargins(dp(c,6),dp(c,6),0,0);
             art.addView(tech,tlp);
         }
+        // 聚焦专属柔和阴影边框层（仅在聚焦/选中时亮起，常态完全透明无框！）
+        View focusOverlay=new View(c);
+        StateListDrawable fgStates=new StateListDrawable();
+        GradientDrawable focusRim=new GradientDrawable();
+        focusRim.setColor(0x00000000);
+        focusRim.setCornerRadius(dp(c,12));
+        focusRim.setStroke(dp(c,2),0xE6FFFFFF);
+        fgStates.addState(new int[]{android.R.attr.state_focused},focusRim);
+        fgStates.addState(new int[]{android.R.attr.state_selected},focusRim);
+        fgStates.addState(new int[]{},new ColorDrawable(0x00000000));
+        focusOverlay.setBackground(fgStates);
+        focusOverlay.setDuplicateParentStateEnabled(true);
+        art.setDuplicateParentStateEnabled(true);
+        art.addView(focusOverlay,new FrameLayout.LayoutParams(-1,-1));
+
         if(!item.poster.isEmpty())Images.load(c,item.poster,image);
 
-        card.addView(art,new LinearLayout.LayoutParams(-1,dp(c,width*14/10)));
-        TextView title=label(c,item.title,tv(c)?15:13,TEXT);
-        title.setTypeface(null,Typeface.BOLD);title.setMaxLines(1);title.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        title.setPadding(dp(c,6),dp(c,8),dp(c,4),0);
-        card.addView(title);
+        // 纯净全幅海报卡（去除卡片下方文字，对标 Infuse / SenPlayer 极简海报墙视觉）
+        card.addView(art,new LinearLayout.LayoutParams(-1,dp(c,width*148/100)));
 
-        String subtitle=!item.remarks.isEmpty()?item.remarks:(!item.category.isEmpty()?item.category:item.sourceName);
-        TextView sub=label(c,subtitle,11,MUTED);sub.setTextColor(cardText());
-        sub.setMaxLines(1);sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        sub.setPadding(dp(c,6),dp(c,3),dp(c,4),0);
-        card.addView(sub);
-
-        card.setOnFocusChangeListener((v,focused)->{if(tv(c))scale(v,focused?1.055f:1f);});
+        card.setOnFocusChangeListener((v,focused)->{
+            if(tv(c)){
+                focusLift(v,focused,1.07f);
+                if(Build.VERSION.SDK_INT>=21)art.setElevation(dp(c,focused?22:8));
+            }
+        });
         return card;
     }
 
@@ -1255,7 +1269,7 @@ final class Ui {
     static void rebindPoster(Context c,View card,Catalog.Item item,Runnable click){
         if(!(card instanceof LinearLayout))return;
         LinearLayout root=(LinearLayout)card;
-        if(root.getChildCount()<3||!(root.getChildAt(0) instanceof FrameLayout))return;
+        if(root.getChildCount()<1||!(root.getChildAt(0) instanceof FrameLayout))return;
         FrameLayout art=(FrameLayout)root.getChildAt(0);
         if(art.getChildCount()<3)return;
         if(art.getChildAt(0) instanceof LinearLayout){
@@ -1263,15 +1277,10 @@ final class Ui {
         }
         ImageView image=(ImageView)art.getChildAt(1);
         TextView rating=(TextView)art.getChildAt(2);
-        TextView title=(TextView)root.getChildAt(1);
-        TextView sub=(TextView)root.getChildAt(2);
         card.setContentDescription(item.title);
         card.setOnClickListener(v->click.run());
         String badge=cleanBadge(item.rating,item.year);
         rating.setText(badge);rating.setVisibility(badge.isEmpty()?View.GONE:View.VISIBLE);
-        title.setText(item.title);
-        String subtitle=!item.remarks.isEmpty()?item.remarks:(!item.category.isEmpty()?item.category:item.sourceName);
-        sub.setText(subtitle);
         if(!item.poster.isEmpty())Images.load(c,item.poster,image);
         else{image.setTag(null);image.setImageDrawable(null);}
     }

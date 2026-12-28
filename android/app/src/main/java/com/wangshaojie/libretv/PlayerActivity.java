@@ -17,6 +17,9 @@ import androidx.media3.datasource.DefaultHttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.SeekParameters;
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo;
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.MediaSource;
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector;
@@ -150,7 +153,7 @@ public final class PlayerActivity extends Activity {
             }
         } catch (Exception ignored) {}
 
-        resume = store.position(items.get(index).url);
+        resume = Math.max(store.position(items.get(index).url), items.get(index).resumeMs);
         build();
         setContentView(root);
         immersive();
@@ -521,39 +524,62 @@ public final class PlayerActivity extends Activity {
         }
     }
 
-    /** Infuse 风格极简圆形玻璃图标按钮：无臃肿文字块，聚焦跃升纯净亮白圆 + 动态底栏提示文字。 */
+    /** Infuse 风格极简圆形玻璃图标按钮：精确正圆（无 Material Button 隐性 minWidth 拉伸），图标像素级居中。 */
     private Button infuseCircle(String key, String tipLabel, Runnable run, int sizeDp, boolean hero) {
         Button b = new Button(this);
         b.setAllCaps(false);
         b.setText("");
-        b.setMinWidth(Ui.dp(this, sizeDp));
-        b.setMinHeight(Ui.dp(this, sizeDp));
-        b.setPadding(Ui.dp(this, hero ? 14 : 11), 0, Ui.dp(this, hero ? 14 : 11), 0);
+        b.setIncludeFontPadding(false);
+        b.setMinimumWidth(0);
+        b.setMinimumHeight(0);
+        b.setMinWidth(0);
+        b.setMinHeight(0);
+        int sizePx = Ui.dp(this, sizeDp);
         int iconDp = hero ? 24 : 20;
-        final NavIcon icon = new NavIcon(key, Ui.dp(this, iconDp), 0xFFF5F5F7);
-        icon.setBounds(0, 0, Ui.dp(this, iconDp), Ui.dp(this, iconDp));
+        int iconPx = Ui.dp(this, iconDp);
+        int hPad = Math.max(0, (sizePx - iconPx) / 2);
+        b.setPadding(hPad, 0, hPad, 0);
+        final NavIcon icon = new NavIcon(key, iconPx, 0xFFF5F5F7);
+        icon.setBounds(0, 0, iconPx, iconPx);
         b.setCompoundDrawables(icon, null, null, null);
+        b.setCompoundDrawablePadding(0);
         b.setGravity(Gravity.CENTER);
         b.setTag(icon);
+
+        GradientDrawable focusedCircle = new GradientDrawable();
+        focusedCircle.setShape(GradientDrawable.OVAL);
+        focusedCircle.setColor(0xFFFFFFFF);
+        GradientDrawable pressedCircle = new GradientDrawable();
+        pressedCircle.setShape(GradientDrawable.OVAL);
+        pressedCircle.setColor(0xFFD8DEE9);
+        GradientDrawable restCircle = new GradientDrawable(
+                GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{hero ? 0x44FFFFFF : 0x26FFFFFF, hero ? 0x28FFFFFF : 0x14FFFFFF});
+        restCircle.setShape(GradientDrawable.OVAL);
+        restCircle.setStroke(Ui.dp(this, 1), hero ? 0x60FFFFFF : 0x34FFFFFF);
+
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
-        bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, 0xFFD8DEE9, 0, 0, 999));
-        bg.addState(new int[]{}, Ui.glassRect(this, hero ? 0x3DFFFFFF : 0x24FFFFFF, hero ? 0x24FFFFFF : 0x12FFFFFF, hero ? 0x55FFFFFF : 0x30FFFFFF, 1, 999));
+        bg.addState(new int[]{android.R.attr.state_focused}, focusedCircle);
+        bg.addState(new int[]{android.R.attr.state_pressed}, pressedCircle);
+        bg.addState(new int[]{}, restCircle);
         b.setBackground(bg);
         b.setContentDescription(tipLabel);
         Ui.focusable(b, this);
         b.setOnClickListener(v -> run.run());
         b.setOnFocusChangeListener((v, focused) -> {
             Object tag = v.getTag();
-            if (tag instanceof NavIcon) ((NavIcon) tag).setColor(focused ? 0xFF0A0C12 : 0xFFF5F5F7);
+            if (tag instanceof NavIcon) {
+                ((NavIcon) tag).setColor(focused ? 0xFF0A0C12 : 0xFFF5F5F7);
+                v.invalidate();
+            }
             if (focused && focusCaption != null && v.getContentDescription() != null) {
                 focusCaption.setText(v.getContentDescription().toString());
             }
-            if (Ui.tv(this)) Ui.scale(v, focused ? 1.09f : 1f);
+            if (Ui.tv(this)) Ui.scale(v, focused ? 1.08f : 1f);
         });
         if (Build.VERSION.SDK_INT >= 21) b.setStateListAnimator(null);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, sizeDp), Ui.dp(this, sizeDp));
-        lp.setMargins(Ui.dp(this, 5), Ui.dp(this, 2), Ui.dp(this, 5), Ui.dp(this, 2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(sizePx, sizePx);
+        lp.setMargins(Ui.dp(this, 6), Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 4));
         b.setLayoutParams(lp);
         return b;
     }
@@ -656,29 +682,65 @@ public final class PlayerActivity extends Activity {
 
     // ================= 播放器核心 & 生命周期（杜绝后台残留） =================
 
+    /** 严格硬件解码优先选择器：将芯片硬件解码器（如 MTK / MediaCodec HW）排到最前，仅在硬解不支持时自动降级软解。 */
+    private static final MediaCodecSelector HW_FIRST_CODEC_SELECTOR = (mimeType, requiresSecureDecoder, requiresTunnelingDecoder) -> {
+        List<MediaCodecInfo> list = new ArrayList<>(
+                MediaCodecSelector.DEFAULT.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder));
+        Collections.sort(list, (a, b) -> {
+            boolean aHw = isHardwareCodec(a);
+            boolean bHw = isHardwareCodec(b);
+            if (aHw != bHw) return aHw ? -1 : 1;
+            return 0;
+        });
+        return list;
+    };
+
+    private static boolean isHardwareCodec(MediaCodecInfo info) {
+        if (info == null) return false;
+        if (info.hardwareAccelerated) return true;
+        String n = info.name == null ? "" : info.name.toLowerCase(Locale.ROOT);
+        if (n.startsWith("omx.google.") || n.startsWith("c2.android.") || n.contains(".sw.") || n.contains("ffmpeg")) {
+            return false;
+        }
+        return !info.softwareOnly;
+    }
+
     private ExoPlayer ensurePlayer() {
         if (player != null) return player;
-        // 4K / 杜比视界高码率缓冲与硬件直通渲染配置
+        // 严格硬件解码优先（如 TCL MT9653 硬解 4K/杜比视界/HEVC），仅硬解失败时自动回退软解
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
-                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-                .setEnableDecoderFallback(true);
+                .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+                .setEnableDecoderFallback(true)
+                .setMediaCodecSelector(HW_FIRST_CODEC_SELECTOR);
         DefaultTrackSelector trackSelector = new DefaultTrackSelector(this);
-        trackSelector.setParameters(trackSelector.buildUponParameters()
+        String prefSubLang = preferredSubtitleLangCode();
+        DefaultTrackSelector.Parameters.Builder tb = trackSelector.buildUponParameters()
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowVideoNonSeamlessAdaptiveness(true)
-                .setPreferredAudioLanguage("zh")
-                .setPreferredTextLanguage("zh")
-                .setTunnelingEnabled(Ui.tv(this)));
+                .setPreferredAudioLanguages("zh", "zho", "chi", "en")
+                .setTunnelingEnabled(Ui.tv(this));
+        if ("off".equals(prefSubLang)) {
+            tb.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+        } else {
+            tb.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+              .setPreferredTextLanguages(expandLangPreferences(prefSubLang));
+        }
+        trackSelector.setParameters(tb.build());
+
+        // 极速跳转缓冲策略：零回退缓冲（不浪费带宽缓冲拖放前的旧数据）+ 低起播阈值（600ms/900ms 立即开播）
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setAllocator(new DefaultAllocator(true, 64 * 1024))
-                .setBufferDurationsMs(20000, 60000, 2000, 4500)
-                .setTargetBufferBytes(96 * 1024 * 1024)
+                .setBufferDurationsMs(15000, 45000, 600, 900)
+                .setBackBuffer(0, false)
+                .setTargetBufferBytes(64 * 1024 * 1024)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build();
         player = new ExoPlayer.Builder(this, renderers)
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .build();
+        // 关键帧就近定位：快进到任意位置立即从最近关键帧拉取起播，绝不回溯解码前面的帧
+        player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
         player.setAudioAttributes(
                 new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MOVIE).build(),
                 true);
@@ -702,8 +764,12 @@ public final class PlayerActivity extends Activity {
                 }
             }
 
+            @Override public void onPlayWhenReadyChanged(boolean playWhenReady, int reason) {
+                if (!exiting) syncPlayIcon(playWhenReady);
+            }
+
             @Override public void onIsPlayingChanged(boolean playing) {
-                if (!exiting) syncPlayIcon(playing);
+                if (!exiting && player != null) syncPlayIcon(player.getPlayWhenReady());
             }
 
             @Override public void onTracksChanged(Tracks tracks) {
@@ -771,6 +837,7 @@ public final class PlayerActivity extends Activity {
         playButton.setTag(icon);
         playButton.setCompoundDrawables(icon, null, null, null);
         playButton.setContentDescription(playing ? "暂停播放" : "继续播放");
+        playButton.invalidate();
         if (Ui.tv(this) && playButton.isFocused() && focusCaption != null) {
             focusCaption.setText(playing ? "暂停播放" : "继续播放");
         }
@@ -883,6 +950,21 @@ public final class PlayerActivity extends Activity {
         MediaItem.Builder media = new MediaItem.Builder().setUri(activeUrl);
         String path = activeUrl.toLowerCase(Locale.ROOT).split("\\?")[0];
         if (path.endsWith(".m3u8")) media.setMimeType(MimeTypes.APPLICATION_M3U8);
+        // 挂载 Emby / 网盘刮削到的多国语言外挂/文本字幕轨
+        if (!item.live && item.subtitles != null && !item.subtitles.isEmpty()) {
+            List<MediaItem.SubtitleConfiguration> subConfigs = new ArrayList<>();
+            for (Catalog.SubtitleTrack st : item.subtitles) {
+                if (st == null || st.url == null || st.url.isEmpty()) continue;
+                String mime = (st.mime == null || st.mime.isEmpty()) ? MimeTypes.TEXT_VTT : st.mime;
+                MediaItem.SubtitleConfiguration.Builder sc = new MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(st.url))
+                        .setMimeType(mime)
+                        .setLanguage(st.lang == null || st.lang.isEmpty() ? "und" : st.lang)
+                        .setLabel(st.label == null || st.label.isEmpty() ? friendlyLangName(st.lang, "") : st.label)
+                        .setSelectionFlags(0);
+                subConfigs.add(sc.build());
+            }
+            if (!subConfigs.isEmpty()) media.setSubtitleConfigurations(subConfigs);
+        }
         DefaultExtractorsFactory extractors = new DefaultExtractorsFactory().setConstantBitrateSeekingEnabled(true);
         MediaSource source = new DefaultMediaSourceFactory(new DefaultDataSource.Factory(this, http), extractors)
                 .createMediaSource(media.build());
@@ -893,6 +975,7 @@ public final class PlayerActivity extends Activity {
         if (!item.live && resume > 0) p.seekTo(resume);
         if (!item.live && Math.abs(playbackSpeed - 1f) > 0.01f) p.setPlaybackSpeed(playbackSpeed);
         p.setPlayWhenReady(autoplay);
+        syncPlayIcon(autoplay);
         video.setKeepScreenOn(true);
         store.remember(item, resume);
 
@@ -1745,7 +1828,7 @@ public final class PlayerActivity extends Activity {
         detectedTechInfo = sb.toString();
     }
 
-    /** Infuse 音轨切换器（读取 ExoPlayer 真实音轨列表并即时切换）。 */
+    /** Infuse 音轨切换器（自动映射多国语言中文名称并支持即时切换）。 */
     private void pickAudioTrack() {
         if (player == null) return;
         List<String> labels = new ArrayList<>();
@@ -1756,9 +1839,15 @@ public final class PlayerActivity extends Activity {
             if (g.getType() != C.TRACK_TYPE_AUDIO) continue;
             for (int i = 0; i < g.length; i++) {
                 Format f = g.getTrackFormat(i);
-                String lang = (f.language == null || f.language.isEmpty() || "und".equals(f.language)) ? "默认音轨" : f.language.toUpperCase(Locale.ROOT);
-                String lbl = (f.label != null && !f.label.isEmpty()) ? f.label : lang;
-                if (f.channelCount >= 6) lbl += " · 5.1";
+                String lbl = friendlyLangName(f.language, f.label);
+                if (lbl.isEmpty()) lbl = "音轨 " + (labels.size() + 1);
+                String codecTag = "";
+                String mime = f.sampleMimeType == null ? "" : f.sampleMimeType.toLowerCase(Locale.ROOT);
+                if (MimeTypes.AUDIO_E_AC3_JOC.equals(mime)) codecTag = " · Atmos";
+                else if (MimeTypes.AUDIO_TRUEHD.equals(mime)) codecTag = " · TrueHD";
+                else if (MimeTypes.AUDIO_E_AC3.equals(mime) || MimeTypes.AUDIO_AC3.equals(mime)) codecTag = " · Dolby";
+                if (f.channelCount >= 6) codecTag += " 5.1";
+                lbl += codecTag;
                 if (g.isTrackSelected(i)) checked = labels.size();
                 labels.add(lbl);
                 groups.add(g.getMediaTrackGroup());
@@ -1775,13 +1864,88 @@ public final class PlayerActivity extends Activity {
         });
     }
 
-    // ================= Infuse 字幕全套自定义（轨道 / 大小 / 颜色 / 阴影） =================
+    // ================= Infuse 级多国语言统一字幕引擎（多语言轨道 / 首选语言 / 统一排版 / 大小 / 颜色 / 阴影 / 位置） =================
 
     private static final String[] SUB_SIZE_NAMES = {"小 (0.8×)", "标准 (1.0×)", "大 (1.25×)", "特大 (1.55×)"};
     private static final float[] SUB_SIZE_SCALES = {0.80f, 1.00f, 1.25f, 1.55f};
     private static final String[] SUB_COLOR_NAMES = {"纯白", "暖黄", "冰蓝", "浅灰"};
     private static final int[] SUB_COLOR_VALUES = {0xFFFFFFFF, 0xFFFFE066, 0xFF8BE9FD, 0xFFD0D6E0};
     private static final String[] SUB_SHADOW_NAMES = {"柔和阴影（推荐）", "黑色粗描边", "半透黑底", "无阴影"};
+    private static final String[] SUB_POS_NAMES = {"底部偏下", "标准位置（推荐）", "偏高位置"};
+    private static final float[] SUB_POS_FRACTIONS = {0.032f, 0.068f, 0.115f};
+    private static final String[] SUB_PREF_LANG_NAMES = {
+            "简体中文（优先）", "繁体中文", "英语 (English)", "日语 (日本語)", "韩语 (한국어)", "法语 / 西语 / 德语", "默认关闭字幕"
+    };
+    private static final String[] SUB_PREF_LANG_CODES = {"zh", "zh-TW", "en", "ja", "ko", "fr", "off"};
+
+    private String preferredSubtitleLangCode() {
+        JSONObject p = store != null ? store.object("preferences") : new JSONObject();
+        int idx = Math.max(0, Math.min(SUB_PREF_LANG_CODES.length - 1, p.optInt("sub_lang", 0)));
+        return SUB_PREF_LANG_CODES[idx];
+    }
+
+    private static String[] expandLangPreferences(String code) {
+        if ("zh-TW".equals(code)) return new String[]{"zh-Hant", "zh-TW", "zh-HK", "cht", "zh", "zho", "chi"};
+        if ("en".equals(code)) return new String[]{"en", "eng", "en-US", "en-GB"};
+        if ("ja".equals(code)) return new String[]{"ja", "jpn"};
+        if ("ko".equals(code)) return new String[]{"ko", "kor"};
+        if ("fr".equals(code)) return new String[]{"fr", "fra", "fre", "es", "spa", "de", "deu", "ger"};
+        return new String[]{"zh-Hans", "zh-CN", "chs", "zh", "zho", "chi", "zh-TW", "zh-Hant"};
+    }
+
+    /** Infuse 级多国语言规范化显示名（自动识别简中/繁中/双语/英/日/韩/法/西/德/俄/泰/越/阿/葡/意等）。 */
+    static String friendlyLangName(String code, String rawLabel) {
+        String raw = rawLabel == null ? "" : rawLabel.trim();
+        String c = code == null ? "" : code.trim().toLowerCase(Locale.ROOT);
+        String lowRaw = raw.toLowerCase(Locale.ROOT);
+        String mapped = "";
+        if (lowRaw.contains("简") || lowRaw.contains("chs") || lowRaw.contains("sc") || lowRaw.contains("simplified")
+                || c.equals("zh-cn") || c.equals("zh-hans") || c.equals("chs") || c.equals("zh-sg")) {
+            mapped = "简体中文";
+        } else if (lowRaw.contains("繁") || lowRaw.contains("cht") || lowRaw.contains("tc") || lowRaw.contains("traditional")
+                || c.equals("zh-tw") || c.equals("zh-hk") || c.equals("zh-hant") || c.equals("cht")) {
+            mapped = "繁体中文";
+        } else if (c.startsWith("zh") || c.equals("zho") || c.equals("chi") || lowRaw.contains("chinese") || lowRaw.contains("中文")) {
+            mapped = "中文";
+        } else if (c.startsWith("en") || c.equals("eng") || lowRaw.contains("english")) {
+            mapped = "英语 (English)";
+        } else if (c.startsWith("ja") || c.equals("jpn") || lowRaw.contains("japanese")) {
+            mapped = "日语 (日本語)";
+        } else if (c.startsWith("ko") || c.equals("kor") || lowRaw.contains("korean")) {
+            mapped = "韩语 (한국어)";
+        } else if (c.startsWith("fr") || c.equals("fra") || c.equals("fre") || lowRaw.contains("french")) {
+            mapped = "法语 (Français)";
+        } else if (c.startsWith("es") || c.equals("spa") || lowRaw.contains("spanish")) {
+            mapped = "西班牙语 (Español)";
+        } else if (c.startsWith("de") || c.equals("deu") || c.equals("ger") || lowRaw.contains("german")) {
+            mapped = "德语 (Deutsch)";
+        } else if (c.startsWith("ru") || c.equals("rus") || lowRaw.contains("russian")) {
+            mapped = "俄语 (Русский)";
+        } else if (c.startsWith("pt") || c.equals("por") || lowRaw.contains("portuguese")) {
+            mapped = "葡萄牙语 (Português)";
+        } else if (c.startsWith("it") || c.equals("ita") || lowRaw.contains("italian")) {
+            mapped = "意大利语 (Italiano)";
+        } else if (c.startsWith("th") || c.equals("tha") || lowRaw.contains("thai")) {
+            mapped = "泰语 (ไทย)";
+        } else if (c.startsWith("vi") || c.equals("vie") || lowRaw.contains("vietnamese")) {
+            mapped = "越南语 (Tiếng Việt)";
+        } else if (c.startsWith("ar") || c.equals("ara") || lowRaw.contains("arabic")) {
+            mapped = "阿拉伯语 (العربية)";
+        } else if (c.startsWith("id") || c.equals("ind")) {
+            mapped = "印尼语 (Bahasa)";
+        } else if (c.startsWith("ms") || c.equals("msa") || c.equals("may")) {
+            mapped = "马来语 (Melayu)";
+        }
+        if (!mapped.isEmpty()) {
+            if (!raw.isEmpty() && !raw.equalsIgnoreCase(c) && !raw.contains(mapped) && raw.length() <= 24) {
+                return mapped + " · " + raw;
+            }
+            return mapped;
+        }
+        if (!raw.isEmpty()) return raw;
+        if (!c.isEmpty() && !"und".equals(c)) return c.toUpperCase(Locale.ROOT);
+        return "";
+    }
 
     private void applySubtitleStyle() {
         if (video == null) return;
@@ -1791,14 +1955,20 @@ public final class PlayerActivity extends Activity {
         int sizeIdx = Math.max(0, Math.min(SUB_SIZE_SCALES.length - 1, p.optInt("sub_size", 1)));
         int colorIdx = Math.max(0, Math.min(SUB_COLOR_VALUES.length - 1, p.optInt("sub_color", 0)));
         int shadowIdx = Math.max(0, Math.min(SUB_SHADOW_NAMES.length - 1, p.optInt("sub_shadow", 0)));
+        int posIdx = Math.max(0, Math.min(SUB_POS_FRACTIONS.length - 1, p.optInt("sub_pos", 1)));
+        boolean uniformStyle = p.optInt("sub_override", 1) == 1;
 
         int fg = SUB_COLOR_VALUES[colorIdx];
         int bg = (shadowIdx == 2) ? 0x99000000 : Color.TRANSPARENT;
         int edgeType = shadowIdx == 0 ? CaptionStyleCompat.EDGE_TYPE_DROP_SHADOW
                 : (shadowIdx == 1 ? CaptionStyleCompat.EDGE_TYPE_OUTLINE : CaptionStyleCompat.EDGE_TYPE_NONE);
-        int edgeColor = (shadowIdx == 0 || shadowIdx == 1) ? 0xDD000000 : Color.TRANSPARENT;
+        int edgeColor = (shadowIdx == 0 || shadowIdx == 1) ? 0xE6000000 : Color.TRANSPARENT;
 
-        subView.setStyle(new CaptionStyleCompat(fg, bg, Color.TRANSPARENT, edgeType, edgeColor, Typeface.DEFAULT_BOLD));
+        // 默认覆盖 ASS/SSA/VTT 参差不齐的内嵌字体与样式，呈现 Infuse 般整齐划一的影院级字幕排版
+        subView.setApplyEmbeddedStyles(!uniformStyle);
+        subView.setApplyEmbeddedFontSizes(!uniformStyle);
+        subView.setBottomPaddingFraction(SUB_POS_FRACTIONS[posIdx]);
+        subView.setStyle(new CaptionStyleCompat(fg, bg, Color.TRANSPARENT, edgeType, edgeColor, Typeface.SANS_SERIF));
         subView.setFractionalTextSize(SubtitleView.DEFAULT_TEXT_SIZE_FRACTION * SUB_SIZE_SCALES[sizeIdx]);
     }
 
@@ -1811,34 +1981,67 @@ public final class PlayerActivity extends Activity {
         applySubtitleStyle();
     }
 
-    /** 点击 CC 图标：在正上方弹出 Infuse 字幕主菜单（字幕轨 / 大小 / 颜色 / 阴影）。 */
+    /** 点击 CC 图标：在正上方弹出 Infuse 完整多语言字幕气泡（轨道 / 首选语言 / 大小 / 颜色 / 阴影 / 位置 / 统一排版）。 */
     private void pickSubtitleTrack() {
         JSONObject p = store.object("preferences");
         int sizeIdx = Math.max(0, Math.min(SUB_SIZE_NAMES.length - 1, p.optInt("sub_size", 1)));
         int colorIdx = Math.max(0, Math.min(SUB_COLOR_NAMES.length - 1, p.optInt("sub_color", 0)));
         int shadowIdx = Math.max(0, Math.min(SUB_SHADOW_NAMES.length - 1, p.optInt("sub_shadow", 0)));
+        int posIdx = Math.max(0, Math.min(SUB_POS_NAMES.length - 1, p.optInt("sub_pos", 1)));
+        int langIdx = Math.max(0, Math.min(SUB_PREF_LANG_NAMES.length - 1, p.optInt("sub_lang", 0)));
+        boolean uniformStyle = p.optInt("sub_override", 1) == 1;
 
         String[] menu = {
-                "字幕轨道选择  ▸",
+                "字幕轨道选择（多国语言）  ▸",
+                "首选字幕语言：" + SUB_PREF_LANG_NAMES[langIdx] + "  ▸",
                 "字幕大小：" + SUB_SIZE_NAMES[sizeIdx] + "  ▸",
                 "字幕颜色：" + SUB_COLOR_NAMES[colorIdx] + "  ▸",
-                "字幕阴影：" + SUB_SHADOW_NAMES[shadowIdx] + "  ▸"
+                "字幕阴影：" + SUB_SHADOW_NAMES[shadowIdx] + "  ▸",
+                "字幕位置：" + SUB_POS_NAMES[posIdx] + "  ▸",
+                "统一影院排版（消除参差）：" + (uniformStyle ? "已开启" : "使用原片样式")
         };
-        showPopover(subtitleButton, "字幕设置", menu, -1, true, idx -> {
+        showPopover(subtitleButton, "Infuse 字幕设置", menu, -1, true, idx -> {
             if (idx == 0) pickSubtitleTrackList();
-            else if (idx == 1) showPopover(subtitleButton, "字幕大小", SUB_SIZE_NAMES, sizeIdx, false, n -> {
+            else if (idx == 1) showPopover(subtitleButton, "首选字幕语言", SUB_PREF_LANG_NAMES, langIdx, false, n -> {
+                saveSubPref("sub_lang", n);
+                applyPreferredSubLangToPlayer(SUB_PREF_LANG_CODES[n]);
+                Ui.toast(this, "首选字幕语言：" + SUB_PREF_LANG_NAMES[n]);
+            });
+            else if (idx == 2) showPopover(subtitleButton, "字幕大小", SUB_SIZE_NAMES, sizeIdx, false, n -> {
                 saveSubPref("sub_size", n);
                 Ui.toast(this, "字幕大小：" + SUB_SIZE_NAMES[n]);
             });
-            else if (idx == 2) showPopover(subtitleButton, "字幕颜色", SUB_COLOR_NAMES, colorIdx, false, n -> {
+            else if (idx == 3) showPopover(subtitleButton, "字幕颜色", SUB_COLOR_NAMES, colorIdx, false, n -> {
                 saveSubPref("sub_color", n);
                 Ui.toast(this, "字幕颜色：" + SUB_COLOR_NAMES[n]);
             });
-            else showPopover(subtitleButton, "字幕阴影 / 描边", SUB_SHADOW_NAMES, shadowIdx, false, n -> {
+            else if (idx == 4) showPopover(subtitleButton, "字幕阴影 / 描边", SUB_SHADOW_NAMES, shadowIdx, false, n -> {
                 saveSubPref("sub_shadow", n);
                 Ui.toast(this, "字幕样式：" + SUB_SHADOW_NAMES[n]);
             });
+            else if (idx == 5) showPopover(subtitleButton, "字幕高度位置", SUB_POS_NAMES, posIdx, false, n -> {
+                saveSubPref("sub_pos", n);
+                Ui.toast(this, "字幕位置：" + SUB_POS_NAMES[n]);
+            });
+            else {
+                saveSubPref("sub_override", uniformStyle ? 0 : 1);
+                dismissPopover();
+                Ui.toast(this, uniformStyle ? "已切换为原片内嵌字幕样式" : "已开启统一影院字幕排版");
+            }
         });
+    }
+
+    private void applyPreferredSubLangToPlayer(String code) {
+        if (player == null) return;
+        TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_TEXT);
+        if ("off".equals(code)) {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);
+        } else {
+            b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+             .setPreferredTextLanguages(expandLangPreferences(code));
+        }
+        player.setTrackSelectionParameters(b.build());
     }
 
     private void pickSubtitleTrackList() {
@@ -1854,16 +2057,16 @@ public final class PlayerActivity extends Activity {
             if (g.getType() != C.TRACK_TYPE_TEXT) continue;
             for (int i = 0; i < g.length; i++) {
                 Format f = g.getTrackFormat(i);
-                String lbl = (f.label != null && !f.label.isEmpty()) ? f.label
-                        : ((f.language == null || f.language.isEmpty() || "und".equals(f.language)) ? ("字幕轨 " + labels.size()) : f.language.toUpperCase(Locale.ROOT));
+                String lbl = friendlyLangName(f.language, f.label);
+                if (lbl.isEmpty()) lbl = "字幕轨 " + labels.size();
                 if (g.isTrackSelected(i)) checked = labels.size();
                 labels.add(lbl);
                 groups.add(g.getMediaTrackGroup());
                 indices.add(i);
             }
         }
-        if (labels.size() == 1) { dismissPopover(); Ui.toast(this, "当前片源未包含内封字幕"); return; }
-        showPopover(subtitleButton, "选择字幕轨", labels.toArray(new String[0]), checked, false, n -> {
+        if (labels.size() == 1) { dismissPopover(); Ui.toast(this, "当前片源未包含内封或外挂字幕"); return; }
+        showPopover(subtitleButton, "选择多国语言字幕轨", labels.toArray(new String[0]), checked, false, n -> {
             TrackSelectionParameters.Builder b = player.getTrackSelectionParameters().buildUpon();
             if (n == 0) {
                 b.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true);

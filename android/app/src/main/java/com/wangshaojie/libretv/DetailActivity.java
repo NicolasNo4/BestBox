@@ -35,7 +35,7 @@ public final class DetailActivity extends Activity {
     private String hintEpisodeUrl = "", hintEpisodeTitle = "";
 
     private ImageView backdropView, titleLogoView;
-    private LinearLayout body, episodeBox, ratingRow;
+    private LinearLayout body, episodeBox, similarBox, ratingRow;
     private TextView state, titleView, metaLineView, synopsisView, clockView;
     private String tmdbRating = "";
     private final Map<Integer, MediaScraper.EpisodeMeta> tmdbEpisodes = new HashMap<>();
@@ -108,24 +108,24 @@ public final class DetailActivity extends Activity {
         backdropView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(backdropView, new FrameLayout.LayoutParams(-1, -1));
 
-        // 1. 电影级双层渐变暗角遮罩（上半 60% 保持高清海报通透明亮，下方 3/4 处柔和过渡到深色保证文字清晰）
+        // 1. 电影级柔光暗角遮罩（上半 58% 与右侧人像区域保持海报通透明亮，仅左下角与底边柔和压暗衬托文字与按钮）
         View vScrim = new View(this);
         vScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x14090B10, 0x16090B10, 0x33090B10, 0xCC090B10, 0xF5090B10, 0xFF090B10}));
+                new int[]{0x08080A10, 0x0A080A10, 0x22080A10, 0x88080A10, 0xE6080A10, 0xFF080A10}));
         root.addView(vScrim, new FrameLayout.LayoutParams(-1, -1));
 
         View lScrim = new View(this);
         lScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0x80090B10, 0x26090B10, 0x00090B10}));
+                new int[]{0xA6080A10, 0x52080A10, 0x10080A10, 0x00080A10}));
         root.addView(lScrim, new FrameLayout.LayoutParams(-1, -1));
 
-        // 2. 主滚动内容层（将标题/简介/播放按钮整体下沉至屏幕下方 3/4 处，选集卡片自然露边于底部、按↓滚动浏览）
+        // 2. 主滚动内容层（整体下沉至屏幕下方 3/4 左下角，仅让选集卡片顶部边缘轻露于屏幕最底端，按↓平滑滚入选集与同类推荐）
         body = Ui.column(this);
         body.setClipChildren(false);
         body.setClipToPadding(false);
-        body.setPadding(Ui.dp(this, tv ? 46 : 16), Ui.dp(this, tv ? 286 : 180), Ui.dp(this, tv ? 46 : 16), Ui.dp(this, 36));
+        body.setPadding(Ui.dp(this, tv ? 48 : 16), Ui.dp(this, tv ? 228 : 185), Ui.dp(this, tv ? 48 : 16), Ui.dp(this, 36));
         scroll = Ui.scroll(this, body);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
@@ -154,128 +154,121 @@ public final class DetailActivity extends Activity {
     }
 
     private void buildInfuseHero(boolean tv) {
-        // ---- 中部左右两栏 Infuse 英雄区（无笨重方框，直接悬浮在全屏海报之上） ----
-        LinearLayout heroRow = Ui.row(this);
-        heroRow.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        heroRow.setGravity(Gravity.BOTTOM);
-        heroRow.setClipChildren(false);
-        heroRow.setClipToPadding(false);
+        // ---- 左下角极简影院英雄区（对标 Infuse / SenPlayer 全屏海报详情页：所有文字与按钮集中在左下，右侧留白展现完整海报） ----
+        LinearLayout heroCol = Ui.column(this);
+        heroCol.setClipChildren(false);
+        heroCol.setClipToPadding(false);
+        int maxHeroW = tv ? Ui.dp(this, 540) : -1;
 
-        // 左栏：TMDB 透明艺术字片名 Logo（加载成功后自动替换普通文字标题）+ 元数据行 + 精简 3 行剧情简介
-        LinearLayout left = Ui.column(this);
+        // 1. TMDB 透明艺术字片名 Logo（加载成功后自动隐藏普通文字标题）
         titleLogoView = new ImageView(this);
         titleLogoView.setAdjustViewBounds(true);
         titleLogoView.setScaleType(ImageView.ScaleType.FIT_START);
-        titleLogoView.setMaxHeight(Ui.dp(this, tv ? 90 : 62));
-        titleLogoView.setMaxWidth(Ui.dp(this, tv ? 420 : 260));
+        titleLogoView.setMaxHeight(Ui.dp(this, tv ? 76 : 56));
+        titleLogoView.setMaxWidth(Ui.dp(this, tv ? 380 : 250));
         titleLogoView.setVisibility(View.GONE);
-        left.addView(titleLogoView, new LinearLayout.LayoutParams(-2, -2));
+        heroCol.addView(titleLogoView, new LinearLayout.LayoutParams(-2, -2));
 
-        titleView = Ui.label(this, item.title, tv ? 38 : 26, 0xFFFFFFFF);
+        titleView = Ui.label(this, item.title, tv ? 36 : 26, 0xFFFFFFFF);
         titleView.setTypeface(null, Typeface.BOLD);
         titleView.setMaxLines(2);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
         titleView.setShadowLayer(10f, 0f, 3f, 0xCC000000);
-        left.addView(titleView);
-        left.addView(Ui.gap(this, 8));
+        heroCol.addView(titleView);
+        heroCol.addView(Ui.gap(this, 8));
 
-        metaLineView = Ui.label(this, "", 14, 0xD9F5F5F7);
+        // 2. 类型/年份/评分/技术徽标紧凑行（纯白圆角类型胶囊 + 年份类型 + TMDB 评分 + 4K/杜比徽标）
+        LinearLayout metaWrap = Ui.row(this);
+        metaWrap.setGravity(Gravity.CENTER_VERTICAL);
+        metaLineView = Ui.label(this, "", 13, 0xE6F5F5F7);
         metaLineView.setTypeface(null, Typeface.BOLD);
         metaLineView.setSingleLine(true);
         metaLineView.setEllipsize(TextUtils.TruncateAt.END);
         metaLineView.setShadowLayer(4f, 0f, 1f, 0xAA000000);
-        left.addView(metaLineView);
-        left.addView(Ui.gap(this, 10));
+        metaWrap.addView(metaLineView);
+        heroCol.addView(metaWrap);
+        heroCol.addView(Ui.gap(this, 6));
 
-        synopsisView = Ui.label(this, "", 14, 0xCCF5F5F7);
-        synopsisView.setMaxLines(3);
+        ratingRow = Ui.row(this);
+        ratingRow.setGravity(Gravity.START | Gravity.CENTER_VERTICAL);
+        heroCol.addView(ratingRow, new LinearLayout.LayoutParams(-2, -2));
+        heroCol.addView(Ui.gap(this, 8));
+
+        // 3. 精简 2 行剧情简介
+        synopsisView = Ui.label(this, "", 13, 0xD9F5F5F7);
+        synopsisView.setMaxLines(2);
         synopsisView.setEllipsize(TextUtils.TruncateAt.END);
-        synopsisView.setLineSpacing(Ui.dp(this, 4), 1);
-        synopsisView.setShadowLayer(4f, 0f, 1f, 0x88000000);
-        left.addView(synopsisView);
+        synopsisView.setLineSpacing(Ui.dp(this, 3), 1);
+        synopsisView.setShadowLayer(4f, 0f, 1f, 0x99000000);
+        heroCol.addView(synopsisView, new LinearLayout.LayoutParams(maxHeroW, -2));
+        heroCol.addView(Ui.gap(this, 16));
 
-        if (tv) {
-            LinearLayout.LayoutParams leftLp = new LinearLayout.LayoutParams(0, -2, 1);
-            leftLp.setMargins(0, 0, Ui.dp(this, 42), 0);
-            heroRow.addView(left, leftLp);
-        } else {
-            heroRow.addView(left, new LinearLayout.LayoutParams(-1, -2));
-            heroRow.addView(Ui.gap(this, 16));
-        }
-
-        // 右栏：Infuse 经典宽幅纯白播放按钮 + 整合式片源下拉按钮 + 收藏/更多圆图标 + 评分/4K 徽标
-        LinearLayout right = Ui.column(this);
-        right.setClipChildren(false);
-        right.setClipToPadding(false);
-        right.setGravity(tv ? Gravity.END : Gravity.START);
-
-        // 1. 宽幅纯白播放主按钮（双行：▶ 播放 / 第 1 集 · HD中字）
-        playHeroBtn = buildWidePlayButton();
-        right.addView(playHeroBtn, new LinearLayout.LayoutParams(tv ? Ui.dp(this, 300) : -1, Ui.dp(this, 56)));
-        right.addView(Ui.gap(this, 12));
-
-        // 2. 极简一排控制行：下拉片源选择器 + 收藏圆键 + 更多圆键
+        // 4. 左对齐极简操作按钮行（纯白胶囊「▶ 播放」 + 收藏圆键 + 统一片源下拉胶囊 + 更多圆键）
         LinearLayout actionRow = Ui.row(this);
         actionRow.setGravity(Gravity.CENTER_VERTICAL);
         actionRow.setClipChildren(false);
+        actionRow.setClipToPadding(false);
 
-        sourceDropBtn = dropdownPill("聚合片源中…", this::openSourceDropdown);
-        LinearLayout.LayoutParams dropLp = new LinearLayout.LayoutParams(0, Ui.dp(this, 42), 1);
-        dropLp.setMargins(0, 0, Ui.dp(this, 8), 0);
-        actionRow.addView(sourceDropBtn, dropLp);
+        playHeroBtn = buildWidePlayButton();
+        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 46));
+        playLp.setMargins(0, 0, Ui.dp(this, 12), 0);
+        actionRow.addView(playHeroBtn, playLp);
 
-        favoriteBtn = floatingCircleIcon("star", isFavorited() ? "取消收藏" : "加入收藏", this::toggleFavorite, 42);
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42));
-        favLp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        favoriteBtn = floatingCircleIcon("star", isFavorited() ? "取消收藏" : "加入收藏", this::toggleFavorite, 44);
+        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
+        favLp.setMargins(0, 0, Ui.dp(this, 10), 0);
         actionRow.addView(favoriteBtn, favLp);
 
-        moreBtn = floatingCircleIcon("more", "更多操作（完整简介 / 换源搜索）", this::openMoreMenu, 42);
-        actionRow.addView(moreBtn, new LinearLayout.LayoutParams(Ui.dp(this, 42), Ui.dp(this, 42)));
+        sourceDropBtn = dropdownPill("聚合片源中…", this::openSourceDropdown);
+        LinearLayout.LayoutParams dropLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
+        dropLp.setMargins(0, 0, Ui.dp(this, 10), 0);
+        actionRow.addView(sourceDropBtn, dropLp);
 
-        right.addView(actionRow, new LinearLayout.LayoutParams(tv ? Ui.dp(this, 300) : -1, -2));
-        right.addView(Ui.gap(this, 10));
+        moreBtn = floatingCircleIcon("more", "更多操作（完整简介 / 换源搜索）", this::openMoreMenu, 44);
+        actionRow.addView(moreBtn, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
-        // 3. 右下方精致评分 + 4K/杜比视界徽标行（仿 Infuse IMDb / TMDB 评分排布）
-        ratingRow = Ui.row(this);
-        ratingRow.setGravity(tv ? Gravity.END : Gravity.START);
-        right.addView(ratingRow, new LinearLayout.LayoutParams(tv ? Ui.dp(this, 300) : -1, -2));
+        heroCol.addView(actionRow, new LinearLayout.LayoutParams(-2, -2));
 
-        heroRow.addView(right, new LinearLayout.LayoutParams(tv ? Ui.dp(this, 300) : -1, -2));
-        body.addView(heroRow, new LinearLayout.LayoutParams(-1, -2));
-        body.addView(Ui.gap(this, 30));
+        body.addView(heroCol, new LinearLayout.LayoutParams(-1, -2));
+        // 留出适当垂直缓冲，使选集卡片仅顶部圆角轻露于屏幕最底边（按↓即丝滑滚动展现全集与同类推荐）
+        body.addView(Ui.gap(this, tv ? 42 : 24));
 
         if (tv) playHeroBtn.post(() -> { if (!isFinishing() && !isDestroyed()) playHeroBtn.requestFocus(); });
     }
 
     private LinearLayout buildWidePlayButton() {
         LinearLayout btn = Ui.row(this);
-        btn.setGravity(Gravity.CENTER);
-        btn.setPadding(Ui.dp(this, 20), Ui.dp(this, 6), Ui.dp(this, 20), Ui.dp(this, 6));
+        btn.setGravity(Gravity.CENTER_VERTICAL);
+        btn.setMinimumWidth(Ui.dp(this, 168));
+        btn.setPadding(Ui.dp(this, 22), Ui.dp(this, 6), Ui.dp(this, 24), Ui.dp(this, 6));
         Ui.focusable(btn, this);
         btn.setClickable(true);
         btn.setContentDescription("立即播放");
 
         StateListDrawable bg = new StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0x99FFFFFF, 2, 14));
-        bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, 0xFFD8DEE9, 0, 0, 14));
-        bg.addState(new int[]{}, Ui.rounded(this, 0xE6F5F5F7, 0, 0, 14));
+        bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0x99FFFFFF, 2, 999));
+        bg.addState(new int[]{android.R.attr.state_pressed}, Ui.rounded(this, 0xFFD8DEE9, 0, 0, 999));
+        bg.addState(new int[]{}, Ui.rounded(this, 0xEBFFFFFF, 0, 0, 999));
         btn.setBackground(bg);
 
         ImageView playIcon = new ImageView(this);
-        playIcon.setImageDrawable(new NavIcon("play", Ui.dp(this, 20), Ui.ON_WHITE));
-        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(Ui.dp(this, 20), Ui.dp(this, 20));
-        icLp.setMargins(0, 0, Ui.dp(this, 12), 0);
+        playIcon.setImageDrawable(new NavIcon("play", Ui.dp(this, 18), Ui.GOOGLE_GREEN));
+        LinearLayout.LayoutParams icLp = new LinearLayout.LayoutParams(Ui.dp(this, 18), Ui.dp(this, 18));
+        icLp.setMargins(0, 0, Ui.dp(this, 10), 0);
         btn.addView(playIcon, icLp);
 
-        LinearLayout texts = Ui.column(this);
+        LinearLayout texts = Ui.row(this);
+        texts.setGravity(Gravity.CENTER_VERTICAL);
         playPrimaryText = Ui.label(this, "播放", 15, Ui.ON_WHITE);
         playPrimaryText.setTypeface(null, Typeface.BOLD);
         playPrimaryText.setSingleLine(true);
         texts.addView(playPrimaryText);
 
-        playSubText = Ui.label(this, "正在准备播放源…", 11, 0xAA0B0D12);
+        playSubText = Ui.label(this, "", 13, 0xB30B0D12);
+        playSubText.setTypeface(null, Typeface.BOLD);
         playSubText.setSingleLine(true);
         playSubText.setEllipsize(TextUtils.TruncateAt.END);
+        playSubText.setPadding(Ui.dp(this, 8), 0, 0, 0);
         texts.addView(playSubText);
         btn.addView(texts);
 
@@ -284,7 +277,7 @@ public final class DetailActivity extends Activity {
             else play(resumeIndex);
         });
         btn.setOnFocusChangeListener((v, focused) -> {
-            if (Ui.tv(this)) Ui.scale(v, focused ? 1.035f : 1f);
+            if (Ui.tv(this)) Ui.focusLift(v, focused, 1.055f);
         });
         return btn;
     }
@@ -360,6 +353,44 @@ public final class DetailActivity extends Activity {
         episodeBox.setClipChildren(false);
         episodeBox.setClipToPadding(false);
         body.addView(episodeBox);
+
+        // 底部「同类推荐」容器（自动填充 10 部 Emby / TMDB 同类作品）
+        similarBox = Ui.column(this);
+        similarBox.setClipChildren(false);
+        similarBox.setClipToPadding(false);
+        body.addView(similarBox);
+    }
+
+    private void renderSimilarSection(List<Catalog.Item> recs) {
+        if (similarBox == null || recs == null || recs.isEmpty()) return;
+        similarBox.removeAllViews();
+        similarBox.addView(Ui.gap(this, 26));
+        TextView head = Ui.label(this, "同类推荐", 18, 0xFFFFFFFF);
+        head.setTypeface(null, Typeface.BOLD);
+        similarBox.addView(head);
+        similarBox.addView(Ui.gap(this, 10));
+
+        LinearLayout row = Ui.row(this);
+        row.setClipChildren(false);
+        row.setClipToPadding(false);
+        row.setPadding(Ui.dp(this, 4), Ui.dp(this, 6), Ui.dp(this, 24), Ui.dp(this, 14));
+        int w = Ui.tv(this) ? 142 : 108;
+        int limit = Math.min(10, recs.size());
+        for (int i = 0; i < limit; i++) {
+            final Catalog.Item rec = recs.get(i);
+            View card = Ui.poster(this, rec, w, () -> {
+                Intent next = new Intent(DetailActivity.this, DetailActivity.class);
+                next.putExtra("item", rec.json().toString());
+                startActivity(next);
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Ui.dp(this, w), -2);
+            lp.setMargins(0, 0, Ui.dp(this, 14), 0);
+            row.addView(card, lp);
+        }
+        HorizontalScrollView hScroll = Ui.hScroll(this, row);
+        hScroll.setClipChildren(false);
+        hScroll.setClipToPadding(false);
+        similarBox.addView(hScroll);
     }
 
     private int match(Catalog.Item target) {
@@ -421,6 +452,20 @@ public final class DetailActivity extends Activity {
                         });
                     }
                 }
+                // 拉取 10 部同类推荐（Emby 影片优先拉 Emby 服务端 /Similar 可直接播放，否则拉 TMDB 10 部同类推荐）
+                List<Catalog.Item> simList = Collections.emptyList();
+                if (item.source.startsWith("emby:") && !item.vodId.isEmpty()) {
+                    simList = MediaLibraryManager.loadEmbySimilar(store, item.source.substring(5), item.vodId);
+                }
+                if (simList.isEmpty() && art.tmdbId > 0) {
+                    simList = MediaScraper.fetchTmdbSimilar(store, art.tmdbId, art.mediaType);
+                }
+                if (!simList.isEmpty()) {
+                    final List<Catalog.Item> finalSim = simList;
+                    runOnUiThread(() -> {
+                        if (!isFinishing() && !isDestroyed()) renderSimilarSection(finalSim);
+                    });
+                }
             });
         }
         if (titleView != null && !film.title.isEmpty()) titleView.setText(film.title);
@@ -455,7 +500,7 @@ public final class DetailActivity extends Activity {
             r.setBackground(Ui.rounded(this, 0x33FFD60A, 0x55FFD60A, 1, 999));
             r.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.setMargins(Ui.dp(this, 6), 0, 0, 0);
+            lp.setMargins(0, 0, Ui.dp(this, 6), 0);
             ratingRow.addView(r, lp);
         }
         if (hasValidRating(tmdbRating) && !tmdbRating.equals(film.rating)) {
@@ -464,7 +509,7 @@ public final class DetailActivity extends Activity {
             tr.setBackground(Ui.rounded(this, 0x2E30D158, 0x5530D158, 1, 999));
             tr.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-            lp.setMargins(Ui.dp(this, 6), 0, 0, 0);
+            lp.setMargins(0, 0, Ui.dp(this, 6), 0);
             ratingRow.addView(tr, lp);
         }
         String low = (film.remarks + " " + film.title).toLowerCase(Locale.ROOT);
@@ -480,7 +525,7 @@ public final class DetailActivity extends Activity {
         t.setBackground(Ui.rounded(this, bgColor, 0, 0, 999));
         t.setPadding(Ui.dp(this, 9), Ui.dp(this, 3), Ui.dp(this, 9), Ui.dp(this, 3));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
-        lp.setMargins(Ui.dp(this, 6), 0, 0, 0);
+        lp.setMargins(0, 0, Ui.dp(this, 6), 0);
         parent.addView(t, lp);
     }
 
