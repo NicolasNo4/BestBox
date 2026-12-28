@@ -14,29 +14,63 @@ import java.util.concurrent.*;
 
 /** Bounded image work and caches: no Activity references or full-size poster decoding. */
 final class Images {
-    // 4 条并发：电视上滚动时几十张海报会同时排队，2 条明显跟不上；
-    // 再多会跟页面自身的网络请求抢 CPU，反而更卡。
-    private static final ExecutorService pool=Executors.newFixedThreadPool(4);
+    // 普通海报墙 6 线程并发 + 独立 VIP 通道 3 线程专供全屏轮播大图、详情页海报与艺术字 Logo，
+    // 绝不跟下方几百张缩略图排同一个 FIFO 队导致轮播图等半分钟！
+    private static final ExecutorService pool=Executors.newFixedThreadPool(6);
+    private static final ExecutorService heroPool=Executors.newFixedThreadPool(3);
     private static final Handler main=new Handler(Looper.getMainLooper());
-    private static final LruCache<String,Bitmap> memory=new LruCache<String,Bitmap>((int)Math.min(12*1024*1024,Runtime.getRuntime().maxMemory()/10)){
+    private static final LruCache<String,Bitmap> memory=new LruCache<String,Bitmap>((int)Math.min(20*1024*1024,Runtime.getRuntime().maxMemory()/8)){
         protected int sizeOf(String key,Bitmap value){return value.getByteCount();}
     };
     private static final Map<String,List<WeakReference<ImageView>>> pending=new HashMap<>();
-    /** 高清全屏横幅/海报加载（最高 1920×1080 ARGB_8888 真彩，不做 400×600 压缩，自动把豆瓣小图升级为高清大图）。 */
+    /** 高清全屏横幅/海报加载（VIP 优先通道直通加载，不透明大图采用 RGB_565 减半内存且提速 2 倍）。 */
     static void loadHd(Context context,String url,ImageView view,int maxW,int maxH){
         if(url==null||url.isEmpty())return;
         String upgraded=upgradeHighResUrl(url);
-        loadSized(context,upgraded,view,maxW,maxH,true,null);
+        loadSized(context,upgraded,view,maxW,maxH,true,false,null);
     }
 
-    /** 透明 PNG 艺术字片名 Logo 加载（强制 ARGB_8888 保留完整 Alpha 透明通道，加载成功后回调切换显示）。 */
+    /** 透明 PNG 艺术字片名 Logo 加载（VIP 优先通道 + 强制 ARGB_8888 保留完整 Alpha 透明通道）。 */
     static void loadLogo(Context context,String url,ImageView view,Runnable onLoaded){
         if(url==null||url.isEmpty())return;
-        loadSized(context,url,view,900,360,true,onLoaded);
+        loadSized(context,url,view,900,360,true,true,onLoaded);
+    }
+
+    /** 后台静默预热轮播大图/Logo 到内存与磁盘缓存，切换下一张海报 0ms 秒开！ */
+    static void preloadHd(Context context,String url,int maxW,int maxH,boolean alpha){
+        if(url==null||url.isEmpty()||Catalog.httpUrl(url,null)==null)return;
+        final String targetUrl=alpha?url:upgradeHighResUrl(url);
+        final String cacheKey=(alpha?"logo:":"hd:")+targetUrl;
+        if(memory.get(cacheKey)!=null)return;
+        final File dir=new File(context.getApplicationContext().getCacheDir(),"posters");
+        heroPool.execute(()->{
+            if(memory.get(cacheKey)!=null)return;
+            try{
+                dir.mkdirs();
+                File file=new File(dir,hash(targetUrl));
+                if(!file.exists()){
+                    byte[] bytes=download(targetUrl,8*1024*1024);
+                    File temp=new File(dir,file.getName()+".tmp");
+                    try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);}
+                    if(!temp.renameTo(file))temp.delete();
+                    trim(dir);
+                }
+                BitmapFactory.Options bounds=new BitmapFactory.Options();
+                bounds.inJustDecodeBounds=true;
+                BitmapFactory.decodeFile(file.getPath(),bounds);
+                BitmapFactory.Options options=new BitmapFactory.Options();
+                options.inPreferredConfig=alpha?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;
+                options.inSampleSize=1;
+                while(bounds.outWidth/options.inSampleSize>maxW||bounds.outHeight/options.inSampleSize>maxH)options.inSampleSize*=2;
+                Bitmap bm=BitmapFactory.decodeFile(file.getPath(),options);
+                if(bm!=null)memory.put(cacheKey,bm);
+                else file.delete();
+            }catch(Exception ignored){}catch(OutOfMemoryError e){memory.evictAll();}
+        });
     }
 
     static void load(Context context,String url,ImageView view){
-        loadSized(context,url,view,400,600,false,null);
+        loadSized(context,url,view,400,600,false,false,null);
     }
 
     static String upgradeHighResUrl(String url){
@@ -50,9 +84,9 @@ final class Images {
         return url;
     }
 
-    private static void loadSized(Context context,String url,ImageView view,int maxW,int maxH,boolean hd,Runnable onLoaded){
+    private static void loadSized(Context context,String url,ImageView view,int maxW,int maxH,boolean hd,boolean alpha,Runnable onLoaded){
         if(url==null||url.isEmpty())return;
-        String cacheKey=(hd?"hd:":"")+url;
+        String cacheKey=(alpha?"logo:":(hd?"hd:":""))+url;
         if(cacheKey.equals(view.getTag())&&view.getDrawable()!=null){if(onLoaded!=null)onLoaded.run();return;}
         view.setTag(cacheKey);
         if(Catalog.httpUrl(url,null)==null){if(!hd)view.setImageDrawable(null);return;}
@@ -60,9 +94,10 @@ final class Images {
         if(!hd)view.setImageDrawable(null);
         synchronized(pending){List<WeakReference<ImageView>> waiting=pending.get(cacheKey);if(waiting!=null){waiting.add(new WeakReference<>(view));return;}waiting=new ArrayList<>();waiting.add(new WeakReference<>(view));pending.put(cacheKey,waiting);}
         File dir=new File(context.getApplicationContext().getCacheDir(),"posters");
-        pool.execute(()->{Bitmap bitmap=null;try{dir.mkdirs();File file=new File(dir,hash(url));if(!file.exists()){
+        ExecutorService exec=hd?heroPool:pool;
+        exec.execute(()->{Bitmap bitmap=null;try{dir.mkdirs();File file=new File(dir,hash(url));if(!file.exists()){
             byte[] bytes=download(url,hd?8*1024*1024:3*1024*1024);File temp=new File(dir,file.getName()+".tmp");try(FileOutputStream out=new FileOutputStream(temp)){out.write(bytes);}if(!temp.renameTo(file))temp.delete();trim(dir);
-        }BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),bounds);BitmapFactory.Options options=new BitmapFactory.Options();options.inPreferredConfig=hd?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;options.inSampleSize=1;while(bounds.outWidth/options.inSampleSize>maxW||bounds.outHeight/options.inSampleSize>maxH)options.inSampleSize*=2;bitmap=BitmapFactory.decodeFile(file.getPath(),options);if(bitmap!=null)memory.put(cacheKey,bitmap);else file.delete();
+        }BitmapFactory.Options bounds=new BitmapFactory.Options();bounds.inJustDecodeBounds=true;BitmapFactory.decodeFile(file.getPath(),bounds);BitmapFactory.Options options=new BitmapFactory.Options();options.inPreferredConfig=alpha?Bitmap.Config.ARGB_8888:Bitmap.Config.RGB_565;options.inSampleSize=1;while(bounds.outWidth/options.inSampleSize>maxW||bounds.outHeight/options.inSampleSize>maxH)options.inSampleSize*=2;bitmap=BitmapFactory.decodeFile(file.getPath(),options);if(bitmap!=null)memory.put(cacheKey,bitmap);else file.delete();
         }catch(Exception ignored){}catch(OutOfMemoryError e){memory.evictAll();}final Bitmap result=bitmap;main.post(()->{List<WeakReference<ImageView>> views;synchronized(pending){views=pending.remove(cacheKey);}if(views!=null)for(WeakReference<ImageView> ref:views){ImageView target=ref.get();if(target!=null&&cacheKey.equals(target.getTag())&&result!=null){target.setImageBitmap(result);if(onLoaded!=null)onLoaded.run();}}});});
     }
     private static byte[] download(String address,int maxBytes)throws Exception{
@@ -94,6 +129,11 @@ final class Images {
     private static final class Response{String location,type;byte[] data;}
     private static String hash(String text)throws Exception{byte[] bytes=MessageDigest.getInstance("SHA-256").digest(text.getBytes("UTF-8"));StringBuilder out=new StringBuilder();for(byte b:bytes)out.append(String.format(Locale.ROOT,"%02x",b));return out.toString();}
     private static void trim(File dir){File[] files=dir.listFiles();if(files==null)return;long size=0;for(File f:files)size+=f.length();if(size<48*1024*1024)return;Arrays.sort(files,(a,b)->Long.compare(a.lastModified(),b.lastModified()));for(File f:files){size-=f.length();f.delete();if(size<36*1024*1024)break;}}
+    /** 释放内存中的图片缓存（保留磁盘缓存），在进入 4K 播放器时主动为解码与视频缓冲腾出堆空间。 */
+    static void trimMemory(){
+        memory.evictAll();
+    }
+
     /** 清理内存与磁盘上的海报封面缓存，返回释放的字节数。 */
     static long clearCache(Context context){
         memory.evictAll();

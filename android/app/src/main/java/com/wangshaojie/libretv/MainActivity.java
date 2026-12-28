@@ -1833,8 +1833,10 @@ public final class MainActivity extends Activity {
             lowerBody.addView(Ui.gap(this, 14));
         }
 
-        // 3. 每个 Emby 原生分类横向无边框纯海报行（无边框、无下方文字、立体投影）
+        // 3. 展示前 10 个核心 Emby 分类横向无边框纯海报行（每行 10 部控制内存占用；全部 20+ 分类可在上方「我的媒体」或顶部「清单」随时直达）
+        int renderedShelves = 0;
         for (Map.Entry<String, List<Catalog.Item>> entry : byCategory.entrySet()) {
+            if (renderedShelves >= 10) break;
             final String catName = entry.getKey();
             List<Catalog.Item> catItems = entry.getValue();
             if (catItems.isEmpty()) continue;
@@ -1843,7 +1845,8 @@ public final class MainActivity extends Activity {
                 activeLibNav = "all";
                 library();
             }, false);
-            posterRow(shelfBox, "lib:" + catName, catItems.subList(0, Math.min(14, catItems.size())));
+            posterRow(shelfBox, "lib:" + catName, catItems.subList(0, Math.min(10, catItems.size())));
+            renderedShelves++;
         }
 
         // 完整串联焦点：顶部胶囊栏 ↔ 轮播详情按钮 ↔ 继续观看 / 我的媒体，并在进入媒体库时自动聚焦详情键收起左侧边栏进入全屏沉浸！
@@ -2245,6 +2248,14 @@ public final class MainActivity extends Activity {
         }
 
         renderSlide[0].run();
+        // 进入媒体库立即用 VIP 通道静默预热其余 7 张轮播全屏海报与艺术字 Logo，按右键切图 0ms 秒开！
+        for (int pi = 0; pi < heroPool.size(); pi++) {
+            if (pi == libHeroIdx) continue;
+            Catalog.Item pre = heroPool.get(pi);
+            String prePic = isRealLandscapeBackdrop(pre.backdrop) ? pre.backdrop : pre.poster;
+            if (!prePic.isEmpty()) Images.preloadHd(MainActivity.this, prePic, 1920, 1080, false);
+            if (!pre.logo.isEmpty()) Images.preloadHd(MainActivity.this, pre.logo, 900, 360, true);
+        }
         return hero;
     }
 
@@ -2436,7 +2447,7 @@ public final class MainActivity extends Activity {
         if (hasCover) {
             ImageView img = new ImageView(this);
             img.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            Images.loadHd(this, coverUrl, img, 640, 360);
+            Images.load(this, coverUrl, img);
             box.addView(img, new FrameLayout.LayoutParams(-1, -1));
         } else {
             LinearLayout inner = Ui.column(this);

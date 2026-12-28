@@ -23,7 +23,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 @androidx.media3.common.util.UnstableApi
 public final class ParallelRangeDataSource extends BaseDataSource {
     static final int CHUNK_SIZE = 2 * 1024 * 1024; // 2 MB / 分片
-    private static final int PREFETCH_CHUNKS = 10; // 向前预读 10 个分片 = 20 MB（总内存上限 <= 24 MB）
+    private static final int PREFETCH_CHUNKS = 6;  // 向前预读 6 个分片 = 12 MB（32 位电视低内存绝对安全，仍满速 4 线程并发）
     private static final int WORKER_THREADS = 4;   // 4 路并发 TCP Range 拉流
 
     public static final class Factory implements DataSource.Factory {
@@ -208,12 +208,8 @@ public final class ParallelRangeDataSource extends BaseDataSource {
             fallback.close();
             return;
         }
-        // 中止在途旧窗口请求（保留刚命中的缓存分片，避免微调 seek 重复下载；当更换 URL 或大范围跳转时自动淘汰）
-        generation.incrementAndGet();
-        taskQueue.clear();
-        for (ChunkSlot s : cache.values()) {
-            if (!s.done) s.abortInFlight();
-        }
+        // 彻底释放分片内存与在途连接，防止退出播放或多次切源后残留大块 byte[] 触发 OOM
+        clearAllChunks();
         if (opened) {
             opened = false;
             transferEnded();

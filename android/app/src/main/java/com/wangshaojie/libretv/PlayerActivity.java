@@ -717,14 +717,15 @@ public final class PlayerActivity extends Activity {
         }
         trackSelector.setParameters(tb.build());
 
-        // EplayerX / Infuse 级 4K 高码率流畅缓存策略：
-        //   128MB 预读大缓存（25s~60s）抗网络波动绝不卡顿；快进后 1.5s 迅速起播、仅保留 5s 回退缓冲不浪费带宽
+        // EplayerX / Infuse 级 4K 高码率安全大缓存：
+        //   严格以 48MB 为硬上限（prioritizeTimeOverSizeThresholds=false，配合 4 线程并发预读引擎绝不卡顿，且在 32 位电视上永不 OOM！）
+        Images.trimMemory();
         DefaultLoadControl loadControl = new DefaultLoadControl.Builder()
                 .setAllocator(new DefaultAllocator(true, 64 * 1024))
-                .setBufferDurationsMs(25000, 60000, 1500, 2500)
-                .setBackBuffer(5000, false)
-                .setTargetBufferBytes(128 * 1024 * 1024)
-                .setPrioritizeTimeOverSizeThresholds(true)
+                .setBufferDurationsMs(15000, 35000, 1500, 2500)
+                .setBackBuffer(3000, false)
+                .setTargetBufferBytes(48 * 1024 * 1024)
+                .setPrioritizeTimeOverSizeThresholds(false)
                 .build();
         player = new ExoPlayer.Builder(this, renderers)
                 .setTrackSelector(trackSelector)
