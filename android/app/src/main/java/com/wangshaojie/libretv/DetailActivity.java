@@ -106,24 +106,24 @@ public final class DetailActivity extends Activity {
         backdropView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(backdropView, new FrameLayout.LayoutParams(-1, -1));
 
-        // 1. 电影级双层渐变暗角遮罩（保留上半屏通透海报观感，下半屏深邃稳重）
+        // 1. 电影级双层渐变暗角遮罩（上半 60% 保持高清海报通透明亮，下方 3/4 处柔和过渡到深色保证文字清晰）
         View vScrim = new View(this);
         vScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x24090B10, 0x38090B10, 0xCC090B10, 0xF5090B10, 0xFF090B10}));
+                new int[]{0x14090B10, 0x16090B10, 0x33090B10, 0xCC090B10, 0xF5090B10, 0xFF090B10}));
         root.addView(vScrim, new FrameLayout.LayoutParams(-1, -1));
 
         View lScrim = new View(this);
         lScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                new int[]{0x99090B10, 0x33090B10, 0x00090B10}));
+                new int[]{0x80090B10, 0x26090B10, 0x00090B10}));
         root.addView(lScrim, new FrameLayout.LayoutParams(-1, -1));
 
-        // 2. 主滚动内容层
+        // 2. 主滚动内容层（将标题/简介/播放按钮整体下沉至屏幕下方 3/4 处，选集卡片自然露边于底部、按↓滚动浏览）
         body = Ui.column(this);
         body.setClipChildren(false);
         body.setClipToPadding(false);
-        body.setPadding(Ui.dp(this, tv ? 46 : 16), Ui.dp(this, tv ? 168 : 110), Ui.dp(this, tv ? 46 : 16), Ui.dp(this, 30));
+        body.setPadding(Ui.dp(this, tv ? 46 : 16), Ui.dp(this, tv ? 286 : 180), Ui.dp(this, tv ? 46 : 16), Ui.dp(this, 36));
         scroll = Ui.scroll(this, body);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
@@ -232,7 +232,7 @@ public final class DetailActivity extends Activity {
 
         heroRow.addView(right, new LinearLayout.LayoutParams(tv ? Ui.dp(this, 300) : -1, -2));
         body.addView(heroRow, new LinearLayout.LayoutParams(-1, -2));
-        body.addView(Ui.gap(this, 24));
+        body.addView(Ui.gap(this, 30));
 
         if (tv) playHeroBtn.post(() -> { if (!isFinishing() && !isDestroyed()) playHeroBtn.requestFocus(); });
     }

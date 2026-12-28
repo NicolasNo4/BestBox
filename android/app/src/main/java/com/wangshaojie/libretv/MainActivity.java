@@ -1717,6 +1717,20 @@ public final class MainActivity extends Activity {
         for (Catalog.Item it : ipv6Channels) {
             counts.put(it.group, (counts.containsKey(it.group) ? counts.get(it.group) : 0) + 1);
         }
+        // 原地更新已有分类胶囊的文案与选中态，绝不 removeAllViews() 销毁当前聚焦按钮（防止焦点丢失跳回左侧侧栏）
+        if (ipv6CatRow.getChildCount() == Ipv6LiveManager.CATEGORIES.length) {
+            for (int i = 0; i < Ipv6LiveManager.CATEGORIES.length; i++) {
+                View child = ipv6CatRow.getChildAt(i);
+                if (!(child instanceof Button)) continue;
+                String cat = Ipv6LiveManager.CATEGORIES[i];
+                int count = Ipv6LiveManager.CAT_ALL.equals(cat) ? ipv6Channels.size() : (counts.containsKey(cat) ? counts.get(cat) : 0);
+                String label = count > 0 ? (cat + " (" + count + ")") : cat;
+                Button chip = (Button) child;
+                if (!label.equals(chip.getText().toString())) chip.setText(label);
+                chip.setSelected(cat.equals(ipv6Category));
+            }
+            return;
+        }
         ipv6CatRow.removeAllViews();
         for (int i = 0; i < Ipv6LiveManager.CATEGORIES.length; i++) {
             final String cat = Ipv6LiveManager.CATEGORIES[i];
