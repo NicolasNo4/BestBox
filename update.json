@@ -1,15 +1,15 @@
 {
-  "versionCode": 62,
-  "versionName": "3.6.3-tv",
-  "tag": "v3.6.3",
-  "apkName": "BestBox-v3.6.3-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.3/BestBox-v3.6.3-tv.apk",
-  "sha256": "20d749a5778ec4640adf62c8544638d9f2fe867e529b1b6fc4d239e5740b3741",
-  "sizeBytes": 4387393,
+  "versionCode": 63,
+  "versionName": "3.6.4-tv",
+  "tag": "v3.6.4",
+  "apkName": "BestBox-v3.6.4-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.6.4/BestBox-v3.6.4-tv.apk",
+  "sha256": "7e4b7371438b2be688fba18c54ab42376ff0a035fc993912b3dd5521b39ba284",
+  "sizeBytes": 4388132,
   "publishedAt": "2026-12-28",
   "notes": [
-    "彻底根治 32 位电视 OutOfMemoryError 闪退：开启 android:largeHeap=\"true\"、播放器严格执行 48MB 缓冲硬上限（prioritizeTimeOverSizeThresholds=false）、4 线程并发预读收紧至 12MB 轻窗口并及时释放、进播放器主动清空图片内存缓存、精简媒体库首屏同时驻留海报行至前 10 个核心分类",
-    "彻底解决媒体库全屏轮播海报载入慢（约半分钟）的问题：为全屏轮播大图、详情页海报与艺术字 Logo 开辟独立 3 线程 VIP 优先加载通道，绝不再排在下方几百张小海报队列后面",
-    "进入媒体库自动后台静默预热其余 7 张轮播全屏海报与透明艺术字 Logo（RGB_565 减半内存且提速 2 倍），按遥控器右键切图实现 0ms 秒开"
+    "完整放行原生 4K@60fps / 4K@120fps 高帧率硬解：解除 Android TV 1080p UI 视口限制、帧率上限与高码率上限（clearViewportSizeConstraints + setMaxVideoSize/FrameRate/Bitrate = MAX + setExceedRendererCapabilitiesIfNecessary）",
+    "开启 Android 11 MediaCodec 异步缓冲入队（forceEnableMediaCodecAsynchronousQueueing）与无缝帧率同步策略，突破同步 IPC 瓶颈锁稳 60fps",
+    "新增电视面板刷新率自动匹配（60fps/24fps 自动切 60Hz/120Hz、50fps/25fps 自动切 50Hz/100Hz），避免停留在默认 50Hz 导致 60 帧丢帧，并在播放顶栏与流信息中实时显示 4K 60fps 徽标"
   ]
 }

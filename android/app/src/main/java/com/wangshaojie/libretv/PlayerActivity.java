@@ -88,6 +88,7 @@ public final class PlayerActivity extends Activity {
     private TextView liveBadgeText, tvTip, remainClock;
     private final List<View> tvButtons = new ArrayList<>();
     private String detectedTechInfo = "";
+    private float detectedFps = 0f;
 
     private long durationMs;
     private long resume;
@@ -696,16 +697,25 @@ public final class PlayerActivity extends Activity {
 
     private ExoPlayer ensurePlayer() {
         if (player != null) return player;
-        // 严格硬件解码优先（如 TCL MT9653 硬解 4K/杜比视界/HEVC），仅硬解失败时自动回退软解
+        // 严格硬件解码优先（TCL MT9653 原生硬解 4K@60fps / 杜比视界 / HEVC / AV1）+ 开启异步入队突破 4K60 帧率瓶颈
         DefaultRenderersFactory renderers = new DefaultRenderersFactory(this)
                 .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
                 .setEnableDecoderFallback(true)
+                .forceEnableMediaCodecAsynchronousQueueing()
                 .setMediaCodecSelector(HW_FIRST_CODEC_SELECTOR);
         DefaultTrackSelector trackSelector = new DefaultTrackSelector(this);
         String prefSubLang = preferredSubtitleLangCode();
+        // 解除 Android TV 1080p UI 分辨率视口限制与帧率/码率上限，完整放行 4K@60fps / 4K@120fps / 高码率原盘流！
         DefaultTrackSelector.Parameters.Builder tb = trackSelector.buildUponParameters()
+                .clearViewportSizeConstraints()
+                .setMaxVideoSize(Integer.MAX_VALUE, Integer.MAX_VALUE)
+                .setMaxVideoFrameRate(Integer.MAX_VALUE)
+                .setMaxVideoBitrate(Integer.MAX_VALUE)
+                .setExceedVideoConstraintsIfNecessary(true)
+                .setExceedRendererCapabilitiesIfNecessary(true)
                 .setAllowVideoMixedMimeTypeAdaptiveness(true)
                 .setAllowVideoNonSeamlessAdaptiveness(true)
+                .setForceHighestSupportedBitrate(true)
                 .setPreferredAudioLanguages("zh", "zho", "chi", "en")
                 // 关闭 MTK Android 11 上易导致非直通音轨/4K 掉帧卡顿的强制 TV Tunneling，改用原生硬解 SurfaceView 60fps 渲染
                 .setTunnelingEnabled(false);
@@ -731,6 +741,8 @@ public final class PlayerActivity extends Activity {
                 .setTrackSelector(trackSelector)
                 .setLoadControl(loadControl)
                 .build();
+        // 开启无缝帧率同步策略（配合 60Hz/120Hz 面板锁帧输出 4K@60fps 与 24fps 电影）
+        player.setVideoChangeFrameRateStrategy(C.VIDEO_CHANGE_FRAME_RATE_STRATEGY_ONLY_IF_SEAMLESS);
         // 关键帧就近定位：快进到任意位置立即从最近 I 帧直达播放，不回溯解码前段数据
         player.setSeekParameters(SeekParameters.CLOSEST_SYNC);
         player.setAudioAttributes(
@@ -777,6 +789,7 @@ public final class PlayerActivity extends Activity {
                 else if (h >= 1000) tag = "1080P";
                 else if (h >= 700) tag = "720P";
                 else tag = h + "P";
+                if (detectedFps >= 48f) tag += " " + Math.round(detectedFps) + "fps";
                 qualityPill.setText(tag);
                 qualityPill.setVisibility(View.VISIBLE);
             }
@@ -873,6 +886,7 @@ public final class PlayerActivity extends Activity {
         if (codecPill != null) codecPill.setVisibility(View.GONE);
         if (audioPill != null) audioPill.setVisibility(View.GONE);
         detectedTechInfo = "";
+        detectedFps = 0f;
         if (routePill != null) {
             String rText;
             if (currentRoutes.size() > 1) {
@@ -1770,11 +1784,12 @@ public final class PlayerActivity extends Activity {
         });
     }
 
-    /** 实时识别正在播放的 4K / Dolby Vision / HDR10 / HLG / HEVC / Atmos 技术参数并点亮 Infuse 顶栏徽标。 */
+    /** 实时识别正在播放的 4K / 60fps / Dolby Vision / HDR10 / HLG / HEVC / Atmos 参数，并自动匹配电视 60Hz / 120Hz / 50Hz 刷新率。 */
     private void inspectMediaTracks(Tracks tracks) {
         if (tracks == null) return;
         String hdr = "", codec = "", audio = "";
         int width = 0, height = 0;
+        float fps = 0f;
         for (Tracks.Group g : tracks.getGroups()) {
             if (!g.isSelected()) continue;
             for (int i = 0; i < g.length; i++) {
@@ -1783,6 +1798,7 @@ public final class PlayerActivity extends Activity {
                 if (g.getType() == C.TRACK_TYPE_VIDEO) {
                     width = f.width;
                     height = f.height;
+                    if (f.frameRate > 1f && f.frameRate < 241f) fps = f.frameRate;
                     String mime = f.sampleMimeType == null ? "" : f.sampleMimeType.toLowerCase(Locale.ROOT);
                     String codecs = f.codecs == null ? "" : f.codecs.toLowerCase(Locale.ROOT);
                     if (MimeTypes.VIDEO_DOLBY_VISION.equals(mime) || codecs.startsWith("dvhe") || codecs.startsWith("dvh1")) {
@@ -1803,6 +1819,14 @@ public final class PlayerActivity extends Activity {
                 }
             }
         }
+        detectedFps = fps;
+        if (fps > 1f) matchTvRefreshRate(fps);
+        if (qualityPill != null && height > 0) {
+            String res = height >= 2000 ? "4K" : (height >= 1000 ? "1080P" : (height >= 700 ? "720P" : (height + "P")));
+            if (fps >= 48f) res += " " + Math.round(fps) + "fps";
+            qualityPill.setText(res);
+            qualityPill.setVisibility(View.VISIBLE);
+        }
         if (hdrPill != null) {
             if (!hdr.isEmpty()) {
                 hdrPill.setText(hdr);
@@ -1822,10 +1846,49 @@ public final class PlayerActivity extends Activity {
         }
         StringBuilder sb = new StringBuilder();
         if (width > 0 && height > 0) sb.append(width).append("×").append(height);
+        if (fps > 1f) sb.append(" @ ").append(Math.round(fps)).append("fps");
         if (!hdr.isEmpty()) sb.append(" · ").append(hdr);
         if (!codec.isEmpty()) sb.append(" · ").append(codec);
         if (!audio.isEmpty()) sb.append(" · ").append(audio);
         detectedTechInfo = sb.toString();
+    }
+
+    /** 自动为电视窗口匹配最佳刷新率模式（如 60fps/24fps 切 60Hz/120Hz，50fps/25fps 切 50Hz/100Hz，防止电视停留在默认 50Hz）。 */
+    private void matchTvRefreshRate(float videoFps) {
+        if (!Ui.tv(this) || Build.VERSION.SDK_INT < 23 || videoFps < 10f) return;
+        try {
+            Display display = getWindowManager().getDefaultDisplay();
+            if (display == null) return;
+            Display.Mode[] modes = display.getSupportedModes();
+            if (modes == null || modes.length <= 1) return;
+            Display.Mode current = display.getMode();
+            int curW = current != null ? current.getPhysicalWidth() : 0;
+            int curH = current != null ? current.getPhysicalHeight() : 0;
+
+            Display.Mode best = null;
+            float bestScore = Float.MAX_VALUE;
+            boolean want50Family = (Math.abs(videoFps - 25f) < 0.8f || Math.abs(videoFps - 50f) < 1.2f);
+            float desiredHz = want50Family ? 50f : 60f;
+            for (Display.Mode m : modes) {
+                if (curW > 0 && (m.getPhysicalWidth() != curW || m.getPhysicalHeight() != curH)) continue;
+                float hz = m.getRefreshRate();
+                // 优先选择视频帧率的精确整数倍（如 60fps→60Hz/120Hz，24fps→120Hz，50fps→50Hz/100Hz）
+                float ratio = hz / videoFps;
+                float distToInt = Math.abs(ratio - Math.round(ratio));
+                float score = distToInt * 100f + Math.abs(hz - desiredHz) * 0.05f;
+                // 对 4K60 视频特别偏好 60Hz 或 120Hz（绝不落到 50Hz）
+                if (videoFps >= 55f && hz < 58f) score += 1000f;
+                if (score < bestScore) {
+                    bestScore = score;
+                    best = m;
+                }
+            }
+            if (best != null && (current == null || best.getModeId() != current.getModeId())) {
+                WindowManager.LayoutParams lp = getWindow().getAttributes();
+                lp.preferredDisplayModeId = best.getModeId();
+                getWindow().setAttributes(lp);
+            }
+        } catch (Throwable ignored) {}
     }
 
     /** Infuse 音轨切换器（自动映射多国语言中文名称并支持即时切换）。 */
