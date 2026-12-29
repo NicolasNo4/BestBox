@@ -130,48 +130,52 @@ public final class MainActivity extends Activity {
         if (Ui.tv(this)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
         else setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
         boolean tv = Ui.tv(this);
+        boolean pad = Ui.tablet(this);
+        boolean sideNav = tv || pad;
         LinearLayout root = new LinearLayout(this);
-        root.setOrientation(tv ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        root.setOrientation(sideNav ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
         Ui.inset(this, root);
 
-        // ---- Disney+ 风格可展开毛玻璃侧边栏（TV）/ 底部玻璃导航栏（手机） ----
-        LinearLayout nav = tv ? Ui.column(this) : Ui.row(this);
+        // ---- 左侧导航栏（TV 遥控器可展收侧栏 / Android Pad 触控极简侧栏）/ 手机底部导航栏 ----
+        LinearLayout nav = sideNav ? Ui.column(this) : Ui.row(this);
         navRail = nav;
-        if (tv) {
+        if (sideNav) {
             nav.setClipChildren(false);
             nav.setClipToPadding(false);
             nav.setBackground(new android.graphics.drawable.GradientDrawable(
                     android.graphics.drawable.GradientDrawable.Orientation.TL_BR,
                     new int[]{0xE8161E34, 0xE60D1220, 0xEC080B14}));
-            nav.setGravity(Gravity.START);
-            nav.setPadding(Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 16));
+            nav.setGravity(pad ? Gravity.CENTER_HORIZONTAL : Gravity.START);
+            nav.setPadding(Ui.dp(this, pad ? 6 : 8), Ui.dp(this, 18), Ui.dp(this, pad ? 6 : 8), Ui.dp(this, 16));
             // 顶部品牌图标（直接加载全新玻璃立方体桌面图标）
             LinearLayout brandRow = Ui.row(this);
-            brandRow.setGravity(Gravity.CENTER_VERTICAL);
-            brandRow.setPadding(Ui.dp(this, 8), 0, 0, Ui.dp(this, 18));
+            brandRow.setGravity(Gravity.CENTER);
+            brandRow.setPadding(Ui.dp(this, pad ? 0 : 8), 0, 0, Ui.dp(this, 18));
             ImageView mark = new ImageView(this);
             mark.setImageResource(R.mipmap.ic_launcher);
             mark.setScaleType(ImageView.ScaleType.CENTER_CROP);
             Ui.clipRound(mark, 10);
             brandRow.addView(mark, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
-            navBrandSub = Ui.label(this, "BestBox", 15, Ui.TEXT);
-            navBrandSub.setTypeface(null, android.graphics.Typeface.BOLD);
-            navBrandSub.setPadding(Ui.dp(this, 10), 0, 0, 0);
-            brandRow.addView(navBrandSub);
+            if (tv) {
+                navBrandSub = Ui.label(this, "BestBox", 15, Ui.TEXT);
+                navBrandSub.setTypeface(null, android.graphics.Typeface.BOLD);
+                navBrandSub.setPadding(Ui.dp(this, 10), 0, 0, 0);
+                brandRow.addView(navBrandSub);
+            }
             nav.addView(brandRow);
         } else {
             nav.setBackgroundColor(Ui.NAV_BG);
             nav.setPadding(Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4), Ui.dp(this, 4));
         }
 
-        // 「电视台」选项卡排在最前面；新增 Infuse 风格「媒体库」（网盘 / WebDAV / Emby）
-        String[] names = tv
+        // 「电视台」选项卡排在最前面；TV 与 Android Pad 均提供完整 7 项导航，手机底栏精简 6 项
+        String[] names = sideNav
                 ? new String[]{"电视台", "首页", "电影", "剧集", "媒体库", "搜索", "我的"}
                 : new String[]{"电视台", "首页", "电影", "媒体库", "搜索", "我的"};
-        String[] keys = tv
+        String[] keys = sideNav
                 ? new String[]{"live", "home", "movie", "tv", "library", "search", "my"}
                 : new String[]{"live", "home", "movie", "library", "search", "my"};
-        Runnable[] actions = tv
+        Runnable[] actions = sideNav
                 ? new Runnable[]{this::live, this::home, () -> browsePrimary("movie"), () -> browsePrimary("tv"), this::library, this::search, this::mine}
                 : new Runnable[]{this::live, this::home, () -> browsePrimary("movie"), this::library, this::search, this::mine};
 
@@ -187,6 +191,15 @@ public final class MainActivity extends Activity {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
                 lp.setMargins(Ui.dp(this, 4), Ui.dp(this, 3), Ui.dp(this, 4), Ui.dp(this, 3));
                 nav.addView(itemRow, lp);
+            } else if (pad) {
+                Button button = Ui.navigation(this, names[n], key, () -> {
+                    backStack.clear();
+                    act.run();
+                });
+                navigation.put(key, button);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 58));
+                lp.setMargins(Ui.dp(this, 2), Ui.dp(this, 4), Ui.dp(this, 2), Ui.dp(this, 4));
+                nav.addView(button, lp);
             } else {
                 Button button = Ui.navigation(this, names[n], key, () -> {
                     backStack.clear();
@@ -196,13 +209,13 @@ public final class MainActivity extends Activity {
                 nav.addView(button, new LinearLayout.LayoutParams(0, Ui.dp(this, 58), 1));
             }
         }
-        if (tv) {
+        if (sideNav) {
             nav.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1));
-            TextView ver = Ui.label(this, "TV", 10, Ui.FAINT);
+            TextView ver = Ui.label(this, tv ? "TV" : "PAD", 10, Ui.FAINT);
             ver.setGravity(Gravity.CENTER);
-            ver.setPadding(Ui.dp(this, 16), 0, 0, 0);
+            ver.setPadding(Ui.dp(this, tv ? 16 : 0), 0, 0, 0);
             nav.addView(ver);
-            root.addView(nav, new LinearLayout.LayoutParams(Ui.dp(this, 184), -1));
+            root.addView(nav, new LinearLayout.LayoutParams(Ui.dp(this, tv ? 184 : 86), -1));
             View divider = new View(this);
             divider.setBackgroundColor(0x26FFFFFF);
             navDivider = divider;
@@ -218,7 +231,7 @@ public final class MainActivity extends Activity {
         mainColumn = main;
         main.setClipChildren(false);
         main.setClipToPadding(false);
-        main.setPadding(Ui.dp(this, tv ? 28 : 14), Ui.dp(this, tv ? 14 : 8), Ui.dp(this, tv ? 28 : 14), 0);
+        main.setPadding(Ui.dp(this, tv ? 28 : (pad ? 20 : 12)), Ui.dp(this, sideNav ? 14 : 8), Ui.dp(this, tv ? 28 : (pad ? 20 : 12)), 0);
 
         // 二级页面紧凑返回顶栏（一级页面整条 GONE，绝不粘在左上角占位置）
         LinearLayout header = Ui.row(this);
@@ -261,8 +274,8 @@ public final class MainActivity extends Activity {
             mainWrap.addView(clockView, clkLp);
         }
 
-        root.addView(mainWrap, tv ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, 0, 1));
-        if (!tv) {
+        root.addView(mainWrap, sideNav ? new LinearLayout.LayoutParams(0, -1, 1) : new LinearLayout.LayoutParams(-1, 0, 1));
+        if (!sideNav) {
             View hDiv = new View(this);
             hDiv.setBackgroundColor(Ui.LINE);
             root.addView(hDiv, new LinearLayout.LayoutParams(-1, 1));
@@ -731,8 +744,8 @@ public final class MainActivity extends Activity {
         int screenDp = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density);
         int width = Ui.tv(this)
                 ? (isLib ? Math.max(176, (screenDp - 64 - 96) / 6) : Math.max(150, (screenDp - 140 - 90) / 6))
-                : 106;
-        int gapDp = (Ui.tv(this) && isLib) ? 16 : 12;
+                : (Ui.tablet(this) ? Math.max(146, (screenDp - 140 - 72) / 5) : 110);
+        int gapDp = (Ui.wide(this) && isLib) ? 16 : 12;
         final boolean isRecent = "recent".equals(key);
         final boolean isFav = "favorites".equals(key);
         for (Catalog.Item item : cards) {
@@ -1238,7 +1251,7 @@ public final class MainActivity extends Activity {
         LivePreviewGrid grid = new LivePreviewGrid(this);
         grid.setFocusable(true);
         grid.setFocusableInTouchMode(false);
-        int columns = Ui.tv(this) ? 5 : 2;
+        int columns = Ui.tv(this) ? 5 : (Ui.tablet(this) ? (getResources().getDisplayMetrics().widthPixels > getResources().getDisplayMetrics().heightPixels ? 4 : 3) : 2);
         grid.setNumColumns(columns);
         grid.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         grid.setHorizontalSpacing(Ui.dp(this, 10));
@@ -1246,7 +1259,7 @@ public final class MainActivity extends Activity {
         grid.setClipToPadding(false);
         grid.setClipChildren(true);
         grid.setPadding(Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 6), Ui.dp(this, 16));
-        int screenDp = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density) - (Ui.tv(this) ? 140 : 28);
+        int screenDp = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density) - (Ui.tv(this) ? 140 : (Ui.tablet(this) ? 120 : 28));
         final int cardWidth = Math.max(120, (screenDp - (columns - 1) * 10 - 12) / columns);
 
         grid.setAdapter(new BaseAdapter() {
@@ -1739,8 +1752,10 @@ public final class MainActivity extends Activity {
 
         int screenH = getResources().getDisplayMetrics().heightPixels;
         int screenW = getResources().getDisplayMetrics().widthPixels;
-        int stageH = tv ? screenH : Ui.dp(this, 360);
-        int cwCardW = tv ? Math.max(Ui.dp(this, 220), (screenW - Ui.dp(this, 56 + 48)) / 4) : Ui.dp(this, 186);
+        boolean pad = Ui.tablet(this);
+        int stageH = tv ? screenH : (pad ? Math.round(screenH * 0.72f) : Ui.dp(this, 390));
+        int cwCardW = tv ? Math.max(Ui.dp(this, 220), (screenW - Ui.dp(this, 56 + 48)) / 4)
+                : (pad ? Math.max(Ui.dp(this, 200), (screenW - Ui.dp(this, 140)) / 3) : Ui.dp(this, 196));
         int cwCardH = cwCardW * 9 / 16;
 
         FrameLayout heroAndResumeStage = new FrameLayout(this);
@@ -3109,12 +3124,12 @@ public final class MainActivity extends Activity {
         grid.setFocusableInTouchMode(false);
         boolean isLib = "library".equals(page);
         int screenDp = (int) (getResources().getDisplayMetrics().widthPixels / getResources().getDisplayMetrics().density);
-        int padH = (Ui.tv(this) && isLib) ? 28 : 10;
-        int hSpace = (Ui.tv(this) && isLib) ? 16 : 14;
-        int width = screenDp - (Ui.tv(this) ? (isLib ? padH * 2 : 160) : 32);
+        int padH = (Ui.wide(this) && isLib) ? 24 : 10;
+        int hSpace = (Ui.wide(this) && isLib) ? 16 : 14;
+        int width = screenDp - (Ui.tv(this) ? (isLib ? padH * 2 : 160) : (Ui.tablet(this) ? 124 : 32));
         int columns = Ui.tv(this)
                 ? (isLib ? 6 : Math.max(4, Math.min(6, width / 184)))
-                : Math.max(3, width / 112);
+                : (Ui.tablet(this) ? Math.max(4, Math.min(6, width / 156)) : Math.max(3, width / 112));
         grid.setNumColumns(columns);
         grid.setSelector(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
         grid.setHorizontalSpacing(Ui.dp(this, hSpace));
@@ -3914,8 +3929,10 @@ public final class MainActivity extends Activity {
 
     private void about() {
         String mode = Ui.uiMode(this);
-        String modeLabel = "tv".equals(mode) ? "强制 TV 大屏模式"
-                : ("phone".equals(mode) ? "强制手机模式" : ("自动检测（当前：" + (Ui.tv(this) ? "TV 模式" : "手机模式") + "）"));
+        String modeLabel = "tv".equals(mode) ? "电视 TV 大屏模式"
+                : ("pad".equals(mode) ? "安卓平板 Pad 触控模式"
+                : ("phone".equals(mode) ? "安卓手机触控模式"
+                : ("自动检测（当前：" + (Ui.tv(this) ? "TV 模式" : (Ui.tablet(this) ? "平板模式" : "手机模式")) + "）")));
         LinearLayout body = Ui.column(this);
         body.addView(Ui.label(this,
                 "BestBox v" + BuildConfig.VERSION_NAME + "（Build " + BuildConfig.VERSION_CODE + "）\n"
@@ -3933,19 +3950,20 @@ public final class MainActivity extends Activity {
     }
 
     private void pickUiMode() {
-        final String[] keys = {"auto", "tv", "phone"};
+        final String[] keys = {"auto", "tv", "pad", "phone"};
         final String[] labels = {
-                "自动检测（默认 · 按系统识别）",
-                "强制 TV 大屏模式（适配手机魔改固件盒子）",
-                "强制手机触控模式"
+                "自动检测（按系统自动识别 TV / 平板 / 手机）",
+                "电视 TV 大屏模式（遥控器适配）",
+                "安卓平板 Pad 模式（大屏触控侧栏）",
+                "安卓手机模式（底栏竖屏/横屏触控）"
         };
         String cur = Ui.uiMode(this);
-        int checked = "tv".equals(cur) ? 1 : ("phone".equals(cur) ? 2 : 0);
+        int checked = "tv".equals(cur) ? 1 : ("pad".equals(cur) ? 2 : ("phone".equals(cur) ? 3 : 0));
         UiDialog.list(this, "选择界面模式", labels, checked, idx -> {
             String next = keys[idx];
             if (next.equals(cur)) return;
             Ui.setUiMode(this, next);
-            Ui.toast(this, "已切换为" + ("tv".equals(next) ? "强制 TV 模式" : ("phone".equals(next) ? "强制手机模式" : "自动检测")) + "，正在重新加载…");
+            Ui.toast(this, "已切换为「" + labels[idx].split("（")[0] + "」，正在重新加载…");
             Intent restart = new Intent(this, MainActivity.class);
             restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
             startActivity(restart);

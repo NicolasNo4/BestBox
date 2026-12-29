@@ -1,14 +1,15 @@
 {
-  "versionCode": 68,
-  "versionName": "3.8.1-tv",
-  "tag": "v3.8.1",
-  "apkName": "BestBox-v3.8.1-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.8.1/BestBox-v3.8.1-tv.apk",
-  "sha256": "285c317385894e392cfa6b674798895a5e1b43b97a471b2167f9cefbad05a7d0",
-  "sizeBytes": 5228128,
+  "versionCode": 69,
+  "versionName": "3.9.0-tv",
+  "tag": "v3.9.0",
+  "apkName": "BestBox-v3.9.0-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.9.0/BestBox-v3.9.0-tv.apk",
+  "sha256": "ed448ed34190e85653fa4f4bc600c544cac8e7935bf377358bf6a34146a7d133",
+  "sizeBytes": 5228685,
   "publishedAt": "2026-12-29",
   "notes": [
-    "全套替换为全新定制 3D 曜石玻璃立方体 + 发光播放三角桌面图标（自适应前景、圆角/圆形图标全密度覆盖）",
-    "同步替换全部密度 Android TV 桌面横幅（tv_banner）与应用内左侧边栏顶部品牌图标"
+    "全平台多端适配发布：一次性提供 Android TV 电视版、Android Pad 安卓平板版、Android Phone 安卓手机版三套专属签名 APK",
+    "安卓平板新增大屏触控左侧导航栏、4~6 列响应式大海报墙与横竖屏自适应；安卓手机优化单手底栏与触控手势播放",
+    "同步上线原生 SwiftUI iPhone / iPad 客户端工程（ios/）与 GitHub Actions macOS 自动打包 .ipa 工作流"
   ]
 }

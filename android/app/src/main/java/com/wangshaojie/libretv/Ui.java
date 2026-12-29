@@ -54,18 +54,20 @@ final class Ui {
 
     static int dp(Context c,int n){return Math.round(c.getResources().getDisplayMetrics().density*n);}
 
-    /** 读取界面模式偏好：auto（自动检测）/ tv（强制 TV 大屏）/ phone（强制手机） */
+    /** 读取界面模式偏好：auto（自动检测）/ tv（电视大屏）/ pad（安卓平板触控）/ phone（安卓手机触控） */
     static String uiMode(Context c){
         String m=cachedUiMode;
         if(m==null){
-            m=c.getApplicationContext().getSharedPreferences("libretv",Context.MODE_PRIVATE).getString("ui-mode","auto");
+            String defMode = (BuildConfig.DEFAULT_UI_MODE == null || BuildConfig.DEFAULT_UI_MODE.isEmpty())
+                    ? "auto" : BuildConfig.DEFAULT_UI_MODE;
+            m=c.getApplicationContext().getSharedPreferences("libretv",Context.MODE_PRIVATE).getString("ui-mode",defMode);
             cachedUiMode=m;
         }
         return m;
     }
 
     static void setUiMode(Context c,String mode){
-        String normalized=("tv".equals(mode)||"phone".equals(mode))?mode:"auto";
+        String normalized=("tv".equals(mode)||"pad".equals(mode)||"phone".equals(mode))?mode:"auto";
         cachedUiMode=normalized;
         c.getApplicationContext().getSharedPreferences("libretv",Context.MODE_PRIVATE)
                 .edit().putString("ui-mode",normalized).apply();
@@ -76,13 +78,25 @@ final class Ui {
         return mgr!=null&&mgr.getCurrentModeType()==Configuration.UI_MODE_TYPE_TELEVISION;
     }
 
+    static boolean isSystemTablet(Context c){
+        return c.getResources().getConfiguration().smallestScreenWidthDp>=600;
+    }
+
     static boolean resolveTv(String mode,boolean systemTv){
         if("tv".equals(mode))return true;
-        if("phone".equals(mode))return false;
+        if("phone".equals(mode)||"pad".equals(mode))return false;
         return systemTv;
     }
 
+    static boolean resolveTablet(String mode,boolean systemTv,boolean systemTablet){
+        if("pad".equals(mode))return true;
+        if("tv".equals(mode)||"phone".equals(mode))return false;
+        return !systemTv&&systemTablet;
+    }
+
     static boolean tv(Context c){return resolveTv(uiMode(c),isSystemTv(c));}
+    static boolean tablet(Context c){return resolveTablet(uiMode(c),isSystemTv(c),isSystemTablet(c));}
+    static boolean wide(Context c){return tv(c)||tablet(c);}
 
     /** 圆角色块（默认 10dp 圆角；stroke != 0 时画 1dp 细描边）。 */
     static GradientDrawable shape(int color,int stroke){return shape(color,stroke,10);}

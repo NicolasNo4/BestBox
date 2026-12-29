@@ -126,11 +126,12 @@ public final class DetailActivity extends Activity {
 
         // 2. 主滚动内容层（按真实屏幕高度百分比动态下沉至下方 52% 起，适配 240dpi/320dpi 所有电视，保证首屏仅露出选集卡片顶边！）
         int screenH = getResources().getDisplayMetrics().heightPixels;
-        int topPadPx = tv ? Math.round(screenH * 0.50f) : Ui.dp(this, 195);
+        boolean pad = Ui.tablet(this);
+        int topPadPx = tv ? Math.round(screenH * 0.50f) : (pad ? Math.round(screenH * 0.40f) : Ui.dp(this, 195));
         body = Ui.column(this);
         body.setClipChildren(false);
         body.setClipToPadding(false);
-        body.setPadding(Ui.dp(this, tv ? 52 : 16), topPadPx, Ui.dp(this, tv ? 52 : 16), Ui.dp(this, 36));
+        body.setPadding(Ui.dp(this, tv ? 52 : (pad ? 36 : 16)), topPadPx, Ui.dp(this, tv ? 52 : (pad ? 36 : 16)), Ui.dp(this, 36));
         scroll = Ui.scroll(this, body);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 

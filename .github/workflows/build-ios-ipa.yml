@@ -1,0 +1,74 @@
+name: Build iOS & iPadOS IPA
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional GitHub Release tag (e.g. v3.9.0) to attach the built IPA'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build Universal iPhone + iPad Release App (Unsigned)
+        working-directory: ios
+        run: |
+          xcodebuild \
+            -project BestBox.xcodeproj \
+            -scheme BestBox \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            AD_HOC_CODE_SIGNING_ALLOWED=YES \
+            build
+
+      - name: Package IPA
+        id: pkg
+        run: |
+          TAG="${{ github.event.inputs.release_tag }}"
+          if [ -z "$TAG" ] && [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+          fi
+          VER="${TAG:-v3.9.0}"
+          IPA_NAME="BestBox-${VER}-ios-ipados.ipa"
+          mkdir -p dist/Payload
+          cp -R ios/build/Build/Products/Release-iphoneos/BestBox.app dist/Payload/
+          (cd dist && zip -qr "../${IPA_NAME}" Payload)
+          ls -lh "${IPA_NAME}"
+          shasum -a 256 "${IPA_NAME}"
+          echo "ipa_name=${IPA_NAME}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+      - name: Upload IPA workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: bestbox-ios-ipados-ipa
+          path: ${{ steps.pkg.outputs.ipa_name }}
+
+      - name: Attach IPA to GitHub Release
+        if: steps.pkg.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${{ steps.pkg.outputs.tag }}" "${{ steps.pkg.outputs.ipa_name }}" --clobber

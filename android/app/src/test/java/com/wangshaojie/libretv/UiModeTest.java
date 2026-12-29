@@ -20,4 +20,12 @@ public class UiModeTest {
         assertFalse(Ui.resolveTv("phone", true));
         assertFalse(Ui.resolveTv("phone", false));
     }
+
+    @Test public void tabletModeResolvesCorrectly() {
+        assertTrue(Ui.resolveTablet("pad", false, false));
+        assertTrue(Ui.resolveTablet("auto", false, true));
+        assertFalse(Ui.resolveTablet("auto", true, true));
+        assertFalse(Ui.resolveTablet("tv", false, true));
+        assertFalse(Ui.resolveTablet("phone", false, true));
+    }
 }
