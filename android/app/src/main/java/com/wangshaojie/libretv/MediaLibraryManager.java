@@ -131,6 +131,7 @@ public final class MediaLibraryManager {
                 } else {
                     items = scanWebDav(store, m, cb);
                 }
+                for (Catalog.Item it : items) MediaScraper.applyOverride(store, it);
                 all.addAll(items);
             } catch (Exception e) {
                 errors.add(m.name + ": " + (e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage()));
@@ -190,6 +191,7 @@ public final class MediaLibraryManager {
                     + "&Fields=Overview,MediaSources,ProductionYear,CommunityRating,BackdropImageTags,UserData";
             String rJson = httpRequest("GET", resumeUrl, embyHeaders(m.token), null);
             List<Catalog.Item> resumed = parseEmbyItems(rJson, m, "继续观看");
+            for (Catalog.Item it : resumed) MediaScraper.applyOverride(store, it);
             if (!resumed.isEmpty()) store.cache(RESUME_KEY, resumed);
         } catch (Exception ignored) {}
 
@@ -267,6 +269,7 @@ public final class MediaLibraryManager {
             int eNum = obj.optInt("IndexNumber", 0);
             item.title = (isEpisode && !seriesName.isEmpty()) ? seriesName : name;
             item.vodId = isEpisode && !obj.optString("SeriesId", "").isEmpty() ? obj.optString("SeriesId") : id;
+            item.seriesId = item.vodId;
             item.source = "emby:" + m.id;
             item.sourceName = m.name;
             item.year = obj.optInt("ProductionYear", 0) > 0 ? String.valueOf(obj.optInt("ProductionYear")) : "";
@@ -275,8 +278,8 @@ public final class MediaLibraryManager {
             item.summary = obj.optString("Overview", "");
             item.category = (viewCategory != null && !viewCategory.isEmpty())
                     ? viewCategory
-                    : ("Series".equalsIgnoreCase(itemType) ? "电视剧" : "电影");
-            item.group = "Series".equalsIgnoreCase(itemType) ? "series" : "movie";
+                    : (("Series".equalsIgnoreCase(itemType) || isEpisode) ? "电视剧" : "电影");
+            item.group = ("Series".equalsIgnoreCase(itemType) || isEpisode) ? "series" : "movie";
 
             JSONObject userData = obj.optJSONObject("UserData");
             if (userData != null) {
@@ -382,6 +385,13 @@ public final class MediaLibraryManager {
             item.source = series.source;
             item.sourceName = series.sourceName;
             item.vodId = eid;
+            item.seriesId = !series.seriesId.isEmpty() ? series.seriesId : series.vodId;
+            item.group = "series";
+            item.year = series.year;
+            item.category = series.category;
+            item.rating = series.rating;
+            item.logo = series.logo;
+            item.tmdbId = series.tmdbId;
             out.add(item);
         }
         return out;

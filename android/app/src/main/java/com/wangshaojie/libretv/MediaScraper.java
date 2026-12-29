@@ -17,6 +17,7 @@ public final class MediaScraper {
     private MediaScraper() {}
 
     public static final String PREF_TMDB_KEY = "tmdb_api_key";
+    public static volatile boolean metadataDirty = false;
 
     private static final Set<String> VIDEO_EXTS = new HashSet<>(Arrays.asList(
             "mkv", "mp4", "m4v", "ts", "m2ts", "mov", "avi", "webm", "flv", "wmv", "strm", "iso"
@@ -268,6 +269,7 @@ public final class MediaScraper {
     public static final class TmdbArtwork {
         public int tmdbId = 0;
         public String mediaType = ""; // movie | tv
+        public String title = "";
         public String backdrop = "";
         public String logo = "";
         public String poster = "";
@@ -278,7 +280,7 @@ public final class MediaScraper {
         public JSONObject json() {
             JSONObject j = new JSONObject();
             try {
-                j.put("tmdbId", tmdbId).put("mediaType", mediaType)
+                j.put("tmdbId", tmdbId).put("mediaType", mediaType).put("title", title)
                  .put("backdrop", backdrop).put("logo", logo).put("poster", poster)
                  .put("rating", rating).put("year", year).put("overview", overview);
             } catch (Exception ignored) {}
@@ -290,6 +292,7 @@ public final class MediaScraper {
             if (j == null) return a;
             a.tmdbId = j.optInt("tmdbId", 0);
             a.mediaType = j.optString("mediaType", "");
+            a.title = j.optString("title", "");
             a.backdrop = j.optString("backdrop", "");
             a.logo = j.optString("logo", "");
             a.poster = j.optString("poster", "");
@@ -298,6 +301,262 @@ public final class MediaScraper {
             a.overview = j.optString("overview", "");
             return a;
         }
+    }
+
+    /** 「更改元数据」TMDB 候选作品条目。 */
+    public static final class TmdbCandidate {
+        public int tmdbId = 0;
+        public String mediaType = "movie"; // movie | tv
+        public String title = "";
+        public String originalTitle = "";
+        public String year = "";
+        public String rating = "";
+        public String poster = "";
+        public String backdrop = "";
+        public String overview = "";
+    }
+
+    /** 计算作品的稳定元数据覆写键（优先按媒体库源 + 剧集/影片唯一 ID，绝不让同名美剧与旧电影互相覆盖）。 */
+    public static String overrideKey(Catalog.Item item) {
+        if (item == null) return "";
+        if (item.source.startsWith("emby:") || item.source.startsWith("cloud:")) {
+            String sid = !item.seriesId.isEmpty() ? item.seriesId : item.vodId;
+            if (!sid.isEmpty()) return "meta-ovr:" + item.source + ":" + sid;
+        }
+        String base = Catalog.titleKey(Catalog.seriesTitle(item));
+        if (base.isEmpty()) return "";
+        String kind = ("series".equals(item.group) || item.category.contains("剧") || item.category.contains("漫")) ? "tv" : "movie";
+        return "meta-ovr:title:" + base + ":" + kind + ":" + (item.year == null ? "" : item.year);
+    }
+
+    /** 读取作品是否已手动指定元数据覆写。 */
+    public static TmdbArtwork loadOverride(Store store, Catalog.Item item) {
+        if (store == null || item == null) return null;
+        String key = overrideKey(item);
+        if (key.isEmpty()) return null;
+        JSONObject j = store.object(key);
+        if (j == null || (!j.optBoolean("override", false) && j.optInt("tmdbId", 0) <= 0)) return null;
+        return TmdbArtwork.from(j);
+    }
+
+    /** 将已保存的手动元数据覆写应用到作品条目（保留单集的 " · S01E01" 后缀）。 */
+    public static boolean applyOverride(Store store, Catalog.Item item) {
+        TmdbArtwork ovr = loadOverride(store, item);
+        if (ovr == null) return false;
+        applyArtworkToItem(item, ovr, true);
+        return true;
+    }
+
+    public static void applyArtworkToItem(Catalog.Item item, TmdbArtwork art, boolean forceOverwrite) {
+        if (item == null || art == null) return;
+        if (art.tmdbId > 0) item.tmdbId = art.mediaType + ":" + art.tmdbId;
+        if ("tv".equals(art.mediaType)) {
+            item.group = "series";
+            if (item.category.isEmpty() || "电影".equals(item.category)) item.category = "剧集";
+        } else if ("movie".equals(art.mediaType)) {
+            item.group = "movie";
+            if (item.category.isEmpty() || "剧集".equals(item.category) || "电视剧".equals(item.category)) item.category = "电影";
+        }
+        if (forceOverwrite && !art.title.isEmpty()) {
+            String epSuffix = Catalog.episodeTitle(item);
+            item.title = epSuffix.isEmpty() ? art.title : (art.title + " · " + epSuffix);
+        }
+        if (!art.poster.isEmpty() && (forceOverwrite || item.poster.isEmpty())) item.poster = art.poster;
+        if (!art.backdrop.isEmpty() && (forceOverwrite || item.backdrop.isEmpty())) item.backdrop = art.backdrop;
+        if (!art.logo.isEmpty() && (forceOverwrite || item.logo.isEmpty())) item.logo = art.logo;
+        if (!art.year.isEmpty() && (forceOverwrite || item.year.isEmpty())) item.year = art.year;
+        if (!art.rating.isEmpty() && (forceOverwrite || item.rating.isEmpty())) item.rating = art.rating;
+        if (!art.overview.isEmpty() && (forceOverwrite || item.summary.isEmpty())) item.summary = art.overview;
+    }
+
+    /** 保存手动更改的元数据，并立即同步更新媒体库缓存、继续观看、历史记录与收藏夹中的所有关联记录！ */
+    public static void saveOverride(Store store, Catalog.Item target, TmdbArtwork art) {
+        if (store == null || target == null || art == null) return;
+        String key = overrideKey(target);
+        if (!key.isEmpty()) {
+            try {
+                JSONObject j = art.json();
+                j.put("override", true);
+                store.putObject(key, j);
+            } catch (Exception ignored) {}
+        }
+        String targetSeriesId = !target.seriesId.isEmpty() ? target.seriesId : target.vodId;
+        String targetTitleKey = Catalog.titleKey(Catalog.seriesTitle(target));
+        applyArtworkToItem(target, art, true);
+
+        // 同步刷新 history / favorites 数组
+        for (String listKey : new String[]{"history", "favorites"}) {
+            JSONArray arr = store.array(listKey);
+            boolean changed = false;
+            JSONArray updated = new JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject jo = arr.optJSONObject(i);
+                if (jo == null) continue;
+                Catalog.Item it = Catalog.Item.from(jo);
+                if (matchesTargetWork(it, target, targetSeriesId, targetTitleKey)) {
+                    applyArtworkToItem(it, art, true);
+                    updated.put(it.json());
+                    changed = true;
+                } else {
+                    updated.put(jo);
+                }
+            }
+            if (changed) store.put(listKey, updated);
+        }
+
+        // 同步刷新媒体库缓存与 Emby 继续观看缓存
+        for (String cacheKey : new String[]{MediaLibraryManager.CACHE_KEY, MediaLibraryManager.RESUME_KEY}) {
+            List<Catalog.Item> cached = store.cached(cacheKey);
+            if (cached.isEmpty()) continue;
+            boolean changed = false;
+            for (Catalog.Item it : cached) {
+                if (matchesTargetWork(it, target, targetSeriesId, targetTitleKey)) {
+                    applyArtworkToItem(it, art, true);
+                    changed = true;
+                }
+            }
+            if (changed) store.cache(cacheKey, cached);
+        }
+        metadataDirty = true;
+    }
+
+    public static void clearOverride(Store store, Catalog.Item target) {
+        if (store == null || target == null) return;
+        String key = overrideKey(target);
+        if (!key.isEmpty()) store.remove(key);
+        metadataDirty = true;
+    }
+
+    private static boolean matchesTargetWork(Catalog.Item cand, Catalog.Item target, String targetSeriesId, String targetTitleKey) {
+        if (cand == null || target == null) return false;
+        if (!target.source.isEmpty() && target.source.equals(cand.source)) {
+            String candSid = !cand.seriesId.isEmpty() ? cand.seriesId : cand.vodId;
+            if (!targetSeriesId.isEmpty() && targetSeriesId.equals(candSid)) return true;
+        }
+        return !targetTitleKey.isEmpty()
+                && targetTitleKey.equals(Catalog.titleKey(Catalog.seriesTitle(cand)))
+                && target.source.equals(cand.source);
+    }
+
+    /** 搜索 TMDB 候选作品列表（支持关键词、年份、类型过滤，以及直接输入 TMDB ID 如 222289 / tv/222289 / movie/671）。 */
+    public static List<TmdbCandidate> searchTmdbCandidates(Store store, String rawQuery, String year, String mediaTypeFilter) {
+        List<TmdbCandidate> out = new ArrayList<>();
+        String apiKey = effectiveTmdbKey(store);
+        if (apiKey.isEmpty() || rawQuery == null || rawQuery.trim().isEmpty()) return out;
+        String q = rawQuery.trim();
+        String y = year == null ? "" : year.trim().replaceAll("[^0-9]", "");
+        if (y.length() != 4) y = "";
+
+        // 1. 支持直接输入 TMDB ID（如 "222289"、"tv/222289"、"movie/671"）
+        Matcher idMat = Pattern.compile("^(?i)(?:(tv|movie)[/:\\s]+)?(\\d{2,9})$").matcher(q);
+        if (idMat.matches()) {
+            String forcedType = idMat.group(1) == null ? "" : idMat.group(1).toLowerCase(Locale.ROOT);
+            int tid = safeInt(idMat.group(2), 0);
+            String[] kinds = !forcedType.isEmpty() ? new String[]{forcedType}
+                    : ("tv".equals(mediaTypeFilter) ? new String[]{"tv"}
+                    : ("movie".equals(mediaTypeFilter) ? new String[]{"movie"} : new String[]{"tv", "movie"}));
+            for (String k : kinds) {
+                try {
+                    String u = "https://api.themoviedb.org/3/" + k + "/" + tid
+                            + "?api_key=" + URLEncoder.encode(apiKey, "UTF-8") + "&language=zh-CN";
+                    JSONObject o = new JSONObject(Net.get(u));
+                    if (o.optInt("id", 0) > 0) out.add(parseCandidate(o, k));
+                } catch (Exception ignored) {}
+            }
+            if (!out.isEmpty()) return out;
+        }
+
+        // 2. 关键词搜索（按类型筛选 tv / movie / all）
+        String[] kinds = "tv".equals(mediaTypeFilter) ? new String[]{"tv"}
+                : ("movie".equals(mediaTypeFilter) ? new String[]{"movie"} : new String[]{"tv", "movie"});
+        Set<String> seen = new HashSet<>();
+        for (String k : kinds) {
+            try {
+                String u = "https://api.themoviedb.org/3/search/" + k
+                        + "?api_key=" + URLEncoder.encode(apiKey, "UTF-8")
+                        + "&language=zh-CN&query=" + URLEncoder.encode(q, "UTF-8");
+                if (!y.isEmpty()) u += ("tv".equals(k) ? "&first_air_date_year=" : "&year=") + y;
+                JSONArray arr = new JSONObject(Net.get(u)).optJSONArray("results");
+                if ((arr == null || arr.length() == 0) && !y.isEmpty()) {
+                    // 年份过滤无结果时放宽年份再查一次
+                    String u2 = "https://api.themoviedb.org/3/search/" + k
+                            + "?api_key=" + URLEncoder.encode(apiKey, "UTF-8")
+                            + "&language=zh-CN&query=" + URLEncoder.encode(q, "UTF-8");
+                    arr = new JSONObject(Net.get(u2)).optJSONArray("results");
+                }
+                if (arr == null) continue;
+                for (int i = 0; i < arr.length() && out.size() < 24; i++) {
+                    JSONObject o = arr.optJSONObject(i);
+                    if (o == null) continue;
+                    TmdbCandidate c = parseCandidate(o, k);
+                    if (c.tmdbId > 0 && seen.add(c.mediaType + ":" + c.tmdbId)) out.add(c);
+                }
+            } catch (Exception ignored) {}
+        }
+        // 按相关性排序：年份精确匹配优先，其次热门与评分
+        final String wantYear = y;
+        final String wantKey = Catalog.titleKey(q);
+        Collections.sort(out, (a, b) -> {
+            int sa = (Catalog.titleKey(a.title).equals(wantKey) ? 100 : 0) + (!wantYear.isEmpty() && wantYear.equals(a.year) ? 120 : 0);
+            int sb = (Catalog.titleKey(b.title).equals(wantKey) ? 100 : 0) + (!wantYear.isEmpty() && wantYear.equals(b.year) ? 120 : 0);
+            if (sa != sb) return sb - sa;
+            return b.year.compareTo(a.year);
+        });
+        return out;
+    }
+
+    private static TmdbCandidate parseCandidate(JSONObject o, String kind) {
+        TmdbCandidate c = new TmdbCandidate();
+        c.tmdbId = o.optInt("id", 0);
+        c.mediaType = "tv".equals(kind) ? "tv" : "movie";
+        c.title = o.optString("title", o.optString("name", "")).trim();
+        c.originalTitle = o.optString("original_title", o.optString("original_name", "")).trim();
+        String date = o.optString("release_date", o.optString("first_air_date", ""));
+        if (date.length() >= 4) c.year = date.substring(0, 4);
+        double vote = o.optDouble("vote_average", 0);
+        if (vote > 0.1) c.rating = String.format(Locale.US, "%.1f", vote);
+        String pp = o.optString("poster_path", "");
+        if (!pp.isEmpty()) c.poster = "https://image.tmdb.org/t/p/w500" + pp;
+        String bp = o.optString("backdrop_path", "");
+        if (!bp.isEmpty()) c.backdrop = "https://image.tmdb.org/t/p/original" + bp;
+        c.overview = o.optString("overview", "").trim();
+        return c;
+    }
+
+    /** 按精确 TMDB ID 与类型（tv / movie）拉取完整 4K 无字横幅、透明艺术字 Logo 与作品详情。 */
+    public static TmdbArtwork fetchTmdbDetailsById(Store store, int tmdbId, String mediaType) {
+        TmdbArtwork art = new TmdbArtwork();
+        String apiKey = effectiveTmdbKey(store);
+        if (tmdbId <= 0 || apiKey.isEmpty()) return art;
+        String kind = "tv".equals(mediaType) ? "tv" : "movie";
+        art.tmdbId = tmdbId;
+        art.mediaType = kind;
+        try {
+            String dUrl = "https://api.themoviedb.org/3/" + kind + "/" + tmdbId
+                    + "?api_key=" + URLEncoder.encode(apiKey, "UTF-8") + "&language=zh-CN";
+            JSONObject d = new JSONObject(Net.get(dUrl));
+            art.title = d.optString("title", d.optString("name", "")).trim();
+            String bp = d.optString("backdrop_path", "");
+            if (!bp.isEmpty()) art.backdrop = "https://image.tmdb.org/t/p/original" + bp;
+            String pp = d.optString("poster_path", "");
+            if (!pp.isEmpty()) art.poster = "https://image.tmdb.org/t/p/w500" + pp;
+            double vote = d.optDouble("vote_average", 0);
+            if (vote > 0.1) art.rating = String.format(Locale.US, "%.1f", vote);
+            String date = d.optString("release_date", d.optString("first_air_date", ""));
+            if (date.length() >= 4) art.year = date.substring(0, 4);
+            art.overview = d.optString("overview", "").trim();
+        } catch (Exception ignored) {}
+        try {
+            String imgUrl = "https://api.themoviedb.org/3/" + kind + "/" + tmdbId
+                    + "/images?api_key=" + URLEncoder.encode(apiKey, "UTF-8")
+                    + "&include_image_language=zh,zh-CN,en,null";
+            JSONObject imgs = new JSONObject(Net.get(imgUrl));
+            String bestBg = pickBestBackdrop(imgs.optJSONArray("backdrops"));
+            if (!bestBg.isEmpty()) art.backdrop = "https://image.tmdb.org/t/p/original" + bestBg;
+            String bestLogo = pickBestLogo(imgs.optJSONArray("logos"));
+            if (!bestLogo.isEmpty()) art.logo = "https://image.tmdb.org/t/p/w500" + bestLogo;
+        } catch (Exception ignored) {}
+        return art;
     }
 
     public static final class EpisodeMeta {
@@ -320,7 +579,9 @@ public final class MediaScraper {
         String cleanQuery = title.trim().replaceAll("[\\[(（【].*?[\\])）】]", "").trim();
         if (cleanQuery.isEmpty()) cleanQuery = title.trim();
 
-        String cacheKey = "tmdb-art-v2:" + Catalog.titleKey(cleanQuery) + ":" + (isSeries ? "tv" : "m");
+        String cleanYear = year == null ? "" : year.trim().replaceAll("[^0-9]", "");
+        if (cleanYear.length() != 4) cleanYear = "";
+        String cacheKey = "tmdb-art-v3:" + Catalog.titleKey(cleanQuery) + ":" + (isSeries ? "tv" : "m") + ":" + cleanYear;
         if (store != null) {
             JSONObject cached = store.object(cacheKey);
             if (cached != null && cached.optBoolean("done", false)) {
@@ -331,7 +592,7 @@ public final class MediaScraper {
         TmdbArtwork art = new TmdbArtwork();
         String apiKey = effectiveTmdbKey(store);
         if (!apiKey.isEmpty()) {
-            art = fetchTmdbRich(cleanQuery, year == null ? "" : year, isSeries, apiKey);
+            art = fetchTmdbRich(cleanQuery, cleanYear, isSeries, apiKey);
         }
         if (art.backdrop.isEmpty()) {
             art.backdrop = fetchDoubanHorizontalStill(cleanQuery);
@@ -349,34 +610,64 @@ public final class MediaScraper {
     private static TmdbArtwork fetchTmdbRich(String title, String year, boolean isSeries, String apiKey) {
         TmdbArtwork art = new TmdbArtwork();
         try {
-            String searchKind = isSeries ? "tv" : "multi";
+            String searchKind = isSeries ? "tv" : "movie";
             String sUrl = "https://api.themoviedb.org/3/search/" + searchKind
                     + "?api_key=" + URLEncoder.encode(apiKey, "UTF-8")
                     + "&language=zh-CN&query=" + URLEncoder.encode(title, "UTF-8");
+            if (year != null && year.length() == 4) {
+                sUrl += (isSeries ? "&first_air_date_year=" : "&year=") + year;
+            }
             JSONArray results = new JSONObject(Net.get(sUrl)).optJSONArray("results");
-            if ((results == null || results.length() == 0) && isSeries) {
+            if ((results == null || results.length() == 0) && year != null && year.length() == 4) {
+                String noYearUrl = "https://api.themoviedb.org/3/search/" + searchKind
+                        + "?api_key=" + URLEncoder.encode(apiKey, "UTF-8")
+                        + "&language=zh-CN&query=" + URLEncoder.encode(title, "UTF-8");
+                results = new JSONObject(Net.get(noYearUrl)).optJSONArray("results");
+            }
+            if (results == null || results.length() == 0) {
                 String fallbackUrl = "https://api.themoviedb.org/3/search/multi?api_key="
                         + URLEncoder.encode(apiKey, "UTF-8") + "&language=zh-CN&query=" + URLEncoder.encode(title, "UTF-8");
                 results = new JSONObject(Net.get(fallbackUrl)).optJSONArray("results");
             }
             if (results == null || results.length() == 0) return art;
 
+            // 综合片名、类型（剧集 vs 电影）与年份精准打分，彻底杜绝新美剧误匹配成多年前旧电影！
             JSONObject best = null;
+            double bestScore = -1e9;
             String wantKey = Catalog.titleKey(title);
+            int wantYear = (year != null && year.length() == 4) ? safeInt(year, 0) : 0;
             for (int i = 0; i < results.length(); i++) {
                 JSONObject cand = results.optJSONObject(i);
                 if (cand == null) continue;
-                String mt = cand.optString("media_type", isSeries ? "tv" : "movie");
+                String mt = cand.optString("media_type", searchKind);
                 if ("person".equals(mt)) continue;
-                if (best == null) best = cand;
+                double score = 0.0;
                 String candName = cand.optString("title", cand.optString("name", ""));
-                if (Catalog.titleKey(candName).equals(wantKey)) { best = cand; break; }
+                String candKey = Catalog.titleKey(candName);
+                if (candKey.equals(wantKey)) score += 120.0;
+                else if (candKey.contains(wantKey) || wantKey.contains(candKey)) score += 50.0;
+
+                boolean candIsTv = "tv".equals(mt);
+                if (candIsTv == isSeries) score += 90.0;
+                else score -= 80.0;
+
+                String date = cand.optString("release_date", cand.optString("first_air_date", ""));
+                int candYear = date.length() >= 4 ? safeInt(date.substring(0, 4), 0) : 0;
+                if (wantYear > 0 && candYear > 0) {
+                    int diff = Math.abs(candYear - wantYear);
+                    if (diff == 0) score += 140.0;
+                    else if (diff == 1) score += 70.0;
+                    else if (diff >= 5) score -= 110.0;
+                }
+                score += Math.min(20.0, cand.optDouble("popularity", 0) / 20.0);
+                if (score > bestScore) { bestScore = score; best = cand; }
             }
             if (best == null) return art;
 
             art.tmdbId = best.optInt("id", 0);
-            art.mediaType = best.optString("media_type", isSeries ? "tv" : "movie");
-            if (!"tv".equals(art.mediaType) && !"movie".equals(art.mediaType)) art.mediaType = isSeries ? "tv" : "movie";
+            art.mediaType = best.optString("media_type", searchKind);
+            if (!"tv".equals(art.mediaType) && !"movie".equals(art.mediaType)) art.mediaType = searchKind;
+            art.title = best.optString("title", best.optString("name", "")).trim();
             String bp = best.optString("backdrop_path", "");
             if (!bp.isEmpty()) art.backdrop = "https://image.tmdb.org/t/p/original" + bp;
             String pp = best.optString("poster_path", "");

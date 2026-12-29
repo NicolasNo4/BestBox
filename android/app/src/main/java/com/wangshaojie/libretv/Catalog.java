@@ -27,7 +27,7 @@ public final class Catalog {
     }
 
     public static final class Item {
-        public String title="", url="", group="", source="", sourceName="", vodId="",poster="",backdrop="",logo="",summary="",rating="",year="",remarks="",category="";
+        public String title="", url="", group="", source="", sourceName="", vodId="", seriesId="", tmdbId="", poster="",backdrop="",logo="",summary="",rating="",year="",remarks="",category="";
         public boolean live;
         public boolean ipv6;
         public long resumeMs = 0L;
@@ -39,7 +39,7 @@ public final class Catalog {
             JSONObject j=new JSONObject();
             try {
                 j.put("title",title).put("url",url).put("group",group).put("source",source).put("sourceName",sourceName)
-                 .put("vodId",vodId).put("live",live).put("ipv6",ipv6).put("resumeMs",resumeMs).put("headers",new JSONObject(headers))
+                 .put("vodId",vodId).put("seriesId",seriesId).put("tmdbId",tmdbId).put("live",live).put("ipv6",ipv6).put("resumeMs",resumeMs).put("headers",new JSONObject(headers))
                  .put("poster",poster).put("backdrop",backdrop).put("logo",logo).put("summary",summary).put("rating",rating).put("year",year)
                  .put("remarks",remarks).put("category",category);
                 if(!backupUrls.isEmpty()) j.put("backupUrls", new JSONArray(backupUrls));
@@ -53,7 +53,7 @@ public final class Catalog {
         }
         public static Item from(JSONObject j) {
             Item i=new Item(); i.title=j.optString("title"); i.url=j.optString("url"); i.group=j.optString("group");
-            i.source=j.optString("source");i.sourceName=j.optString("sourceName");i.vodId=j.optString("vodId");i.live=j.optBoolean("live");
+            i.source=j.optString("source");i.sourceName=j.optString("sourceName");i.vodId=j.optString("vodId");i.seriesId=j.optString("seriesId");i.tmdbId=j.optString("tmdbId");i.live=j.optBoolean("live");
             i.ipv6=j.optBoolean("ipv6", isIpv6Literal(i.url));
             i.resumeMs=j.optLong("resumeMs", 0L);
             i.poster=j.optString("poster");i.backdrop=j.optString("backdrop");i.logo=j.optString("logo");i.summary=j.optString("summary");i.rating=j.optString("rating");i.year=j.optString("year");i.remarks=j.optString("remarks");i.category=j.optString("category");

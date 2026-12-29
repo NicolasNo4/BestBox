@@ -24,8 +24,8 @@ public final class Store {
         // context 为 null 表示走的是单测路径：没有 assets，跳过内置源迁移
         if(context==null)return;
         try {
-            if(!prefs.contains("sources")||!prefs.getBoolean("presets-bestbox-3.1.0",false)){
-                prefs.edit().putString("sources",asset(context,"default-sources.json").toString()).putBoolean("presets-1.0.1",true).putBoolean("presets-tv-2.1.0",true).putBoolean("presets-bestbox-3.0.0",true).putBoolean("presets-bestbox-3.1.0",true).apply();
+            if(!prefs.contains("sources")||!prefs.getBoolean("presets-bestbox-3.8.0",false)){
+                prefs.edit().putString("sources",asset(context,"default-sources.json").toString()).putBoolean("presets-1.0.1",true).putBoolean("presets-tv-2.1.0",true).putBoolean("presets-bestbox-3.0.0",true).putBoolean("presets-bestbox-3.1.0",true).putBoolean("presets-bestbox-3.8.0",true).apply();
             }
         }catch(Exception ignored){/* Leave the migration unmarked so a later initialization can retry. */}
     }
@@ -64,8 +64,16 @@ public final class Store {
     public void importPositions(JSONObject data){if(data==null)return;SharedPreferences.Editor editor=prefs.edit();for(Iterator<String> keys=data.keys();keys.hasNext();){String url=keys.next();if(Catalog.httpUrl(url,null)!=null)editor.putLong("position:"+url,Math.max(0,data.optLong(url)));}editor.apply();}
     public static String historyKey(Catalog.Item item){
         if(item.live)return "live:"+item.url;
+        if(item.source.startsWith("emby:")||item.source.startsWith("cloud:")){
+            String sid=!item.seriesId.isEmpty()?item.seriesId:item.vodId;
+            if(!sid.isEmpty())return "lib:"+item.source+":"+sid;
+        }
         String series=Catalog.titleKey(Catalog.seriesTitle(item));
-        if(!series.isEmpty())return "series:"+series;
+        if(!series.isEmpty()){
+            String kind=("series".equals(item.group)||item.category.contains("剧")||item.category.contains("漫"))?"tv":("movie".equals(item.group)?"movie":"");
+            if(!kind.isEmpty()||!item.year.isEmpty())return "series:"+series+":"+kind+":"+item.year;
+            return "series:"+series;
+        }
         return "url:"+item.url;
     }
     public void remember(Catalog.Item item,long position){

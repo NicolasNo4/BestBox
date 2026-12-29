@@ -1,15 +1,15 @@
 {
-  "versionCode": 66,
-  "versionName": "3.7.0-tv",
-  "tag": "v3.7.0",
-  "apkName": "BestBox-v3.7.0-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.7.0/BestBox-v3.7.0-tv.apk",
-  "sha256": "da2a4f0ceca1375ef69ca721c9d938506da760d66bf00a93b6548e4ecb4d172f",
-  "sizeBytes": 4913091,
-  "publishedAt": "2026-12-28",
+  "versionCode": 67,
+  "versionName": "3.8.0-tv",
+  "tag": "v3.8.0",
+  "apkName": "BestBox-v3.8.0-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.8.0/BestBox-v3.8.0-tv.apk",
+  "sha256": "cdd52bfd4d2cea6550f3fbaaf2d0fb09f9347d150e031d77ffdefb5ca8f71520",
+  "sizeBytes": 4926930,
+  "publishedAt": "2026-12-29",
   "notes": [
-    "全新 VidHub 风格 3D 液态玻璃 B ▶ 品牌图标与 TV 横幅（桌面自适应图标、圆角/圆形图标、TV Banner 与应用内侧边栏徽章全套升级）",
-    "媒体库影视海报卡片尺寸大幅升级：由一行 8 张以上调整为每行约 6 张大气海报排布，浏览观感更舒展",
-    "修复在媒体库按返回键先跳转回电视台的问题，现在按返回键直接弹出「退出 BestBox？」确认弹窗"
+    "媒体库顶部导航条加大并改用丝滑水平平移滑块（彻底去除焦点变大变形）；电视台、电影/剧集与左侧主分类栏同步统一为圆角矩形磨砂玻璃风格",
+    "在线点播源全面换血：移除全部失效与普清重广告源，实测精选魔都 4K 超清 / 最大 1080P 及 6 个无插播高清主力源，并内置实时 M3U8 异源插播广告净化引擎",
+    "详情页新增「更改元数据（TMDB 精准匹配）」，支持按片名/年份/剧集电影类型/TMDB ID 随时改配，并彻底修复新美剧播放后历史记录串片成旧电影的根因"
   ]
 }

@@ -952,15 +952,23 @@ public final class PlayerActivity extends Activity {
         String path = activeUrl.toLowerCase(Locale.ROOT).split("\\?")[0];
         boolean isHlsOrDash = path.endsWith(".m3u8") || path.endsWith(".mpd");
         if (path.endsWith(".m3u8")) media.setMimeType(MimeTypes.APPLICATION_M3U8);
-        // 点播 / Emby / 网盘大码率直连流启用 4 线程并发 HTTP Range 预读加速（突破海外/高 RTT 单连接 22Mbps 上限）
-        androidx.media3.datasource.DataSource.Factory netFactory = (!item.live && !isHlsOrDash)
-                ? new ParallelRangeDataSource.Factory(ua == null ? Net.BROWSER_UA : ua, headers, connMs, readMs)
-                : new DefaultHttpDataSource.Factory()
-                        .setUserAgent(ua == null ? Net.BROWSER_UA : ua)
-                        .setAllowCrossProtocolRedirects(true)
-                        .setConnectTimeoutMs(connMs)
-                        .setReadTimeoutMs(readMs)
-                        .setDefaultRequestProperties(headers);
+        // 点播 / Emby / 网盘大码率直连流启用 4 线程并发 HTTP Range 预读加速（突破海外/高 RTT 单连接 22Mbps 上限）；
+        // 在线点播 .m3u8 流自动挂载实时异源插播广告净化层，零误删正片、自动去除插播赌博/切片广告！
+        androidx.media3.datasource.DataSource.Factory httpFactory = new DefaultHttpDataSource.Factory()
+                .setUserAgent(ua == null ? Net.BROWSER_UA : ua)
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(connMs)
+                .setReadTimeoutMs(readMs)
+                .setDefaultRequestProperties(headers);
+        androidx.media3.datasource.DataSource.Factory netFactory;
+        if (!item.live && !isHlsOrDash) {
+            netFactory = new ParallelRangeDataSource.Factory(ua == null ? Net.BROWSER_UA : ua, headers, connMs, readMs);
+        } else if (!item.live && path.endsWith(".m3u8")) {
+            netFactory = new HlsAdFilter.AdFreeDataSource.Factory(httpFactory, (blocks, segs) ->
+                    runOnUiThread(() -> showFailoverBanner("已自动净化 " + blocks + " 段插播广告（" + segs + " 个广告切片）")));
+        } else {
+            netFactory = httpFactory;
+        }
         // 仅挂载真正的外挂侧车字幕（内封 MKV/MP4 多国字幕由 ExoPlayer 原生零开销解复用，绝不并发拉取数十条 Emby 服务端转码 VTT 阻塞 4K 视频流！）
         if (!item.live && item.subtitles != null && !item.subtitles.isEmpty()) {
             List<MediaItem.SubtitleConfiguration> subConfigs = new ArrayList<>();

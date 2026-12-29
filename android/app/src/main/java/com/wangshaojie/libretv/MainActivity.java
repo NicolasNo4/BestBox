@@ -47,7 +47,7 @@ public final class MainActivity extends Activity {
     private Button backButton;
     private LinearLayout headerView;
     private TextView pageTitle, ipv6SyncBanner;
-    private LinearLayout ipv6CatRow;
+    private Ui.SlidingPillBar ipv6CatBar;
     private final ExecutorService ipv6SyncExecutor = Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicBoolean ipv6SyncCancelled = new java.util.concurrent.atomic.AtomicBoolean(false);
     private boolean ipv6SyncRunning = false;
@@ -278,7 +278,6 @@ public final class MainActivity extends Activity {
         if (!tv) { root.setFocusableInTouchMode(true); root.requestFocus(); }
         // 每次打开 APP 自动后台同步 GitHub IPv4 高清电视台源并测活移除无效源、加入有效源
         startIpv6AutoSync(false);
-        syncOfficialSources(false);
         checkUpdate(false);
 
         String crash = LibreTvApplication.pendingCrash(this);
@@ -393,8 +392,8 @@ public final class MainActivity extends Activity {
         row.setContentDescription(title);
 
         android.graphics.drawable.StateListDrawable bg = new android.graphics.drawable.StateListDrawable();
-        bg.addState(new int[]{android.R.attr.state_focused}, Ui.glassRect(this, 0x38FFFFFF, 0x1EFFFFFF, 0x66FFFFFF, 1, 14));
-        bg.addState(new int[]{android.R.attr.state_selected}, Ui.glassRect(this, 0x1EFFFFFF, 0x0EFFFFFF, 0x26FFFFFF, 1, 14));
+        bg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 14));
+        bg.addState(new int[]{android.R.attr.state_selected}, Ui.glassRect(this, 0x30FFFFFF, 0x1AFFFFFF, 0x4CFFFFFF, 1, 14));
         bg.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
         row.setBackground(bg);
 
@@ -445,7 +444,7 @@ public final class MainActivity extends Activity {
         TextView lbl = tag instanceof TextView ? (TextView) tag : null;
         if (bar != null) {
             if (focused) {
-                bar.setBackground(Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
+                bar.setBackground(Ui.rounded(this, Ui.ACCENT, 0, 0, 999));
                 bar.setVisibility(View.VISIBLE);
             } else if (selected) {
                 bar.setBackground(Ui.rounded(this, Ui.ACCENT, 0, 0, 999));
@@ -454,7 +453,7 @@ public final class MainActivity extends Activity {
                 bar.setVisibility(View.INVISIBLE);
             }
         }
-        int col = focused ? 0xFFFFFFFF : (selected ? Ui.TEXT : Ui.MUTED);
+        int col = focused ? Ui.ON_WHITE : (selected ? 0xFFFFFFFF : Ui.MUTED);
         if (ic != null) ic.setColor(col);
         if (lbl != null) lbl.setTextColor(col);
     }
@@ -907,17 +906,17 @@ public final class MainActivity extends Activity {
                         {"纪录片", "纪录片", "全部", "U"}
                 };
 
-        LinearLayout tabs = Ui.row(this);
+        Ui.SlidingPillBar tabs = new Ui.SlidingPillBar(this, 42, 14, 18, 16);
         boolean matchedPreset = false;
         for (String[] p : presets) {
             final String label = p[0], pg = p[1], pr = p[2], ps = p[3];
             boolean active = catalogGenre.equals(pg) && catalogRegion.equals(pr) && catalogSort.equals(ps) && catalogMinRate <= 0f;
             if (active) matchedPreset = true;
-            tabs.addView(Ui.chipOutline(this, label, active, () -> browsePrimary(type, pg, pr, ps, 0f)));
+            tabs.addTab(label, null, active, () -> browsePrimary(type, pg, pr, ps, 0f));
         }
         if (!Ui.tv(this)) {
-            tabs.addView(Ui.soft(this, type.equals("movie") ? "切到剧集" : "切到电影",
-                    () -> browsePrimary(type.equals("movie") ? "tv" : "movie")));
+            tabs.addTab(type.equals("movie") ? "切到剧集" : "切到电影", null, false,
+                    () -> browsePrimary(type.equals("movie") ? "tv" : "movie"));
         }
         HorizontalScrollView categories = Ui.hScroll(this, tabs);
         categories.setTag("h:catalog");
@@ -1194,16 +1193,16 @@ public final class MainActivity extends Activity {
         boolean tv = Ui.tv(this);
         if (ipv6Channels.isEmpty()) ipv6Channels = store.cached(Ipv6LiveManager.CACHE_KEY);
 
-        // 顶栏：Apple TV+ 玻璃状态胶囊 + 刷新测活按钮
+        // 顶栏：统一圆角矩形深色磨砂玻璃状态栏 + 刷新测活按钮
         LinearLayout top = Ui.row(this);
-        top.setBackground(Ui.glassRect(this, 0x24FFFFFF, 0x10FFFFFF, Ui.GLASS_RIM, 1, 18));
+        top.setBackground(Ui.glassRect(this, 0xCC181C26, 0xB8111520, 0x42FFFFFF, 1, 16));
         top.setPadding(Ui.dp(this, 16), Ui.dp(this, 10), Ui.dp(this, 12), Ui.dp(this, 10));
         LinearLayout.LayoutParams topLp = new LinearLayout.LayoutParams(-1, -2);
         topLp.setMargins(0, 0, tv ? Ui.dp(this, 82) : 0, Ui.dp(this, 10));
 
         TextView badge = Ui.label(this, "IPv4 HD", 11, 0xFF7CE8A0);
         badge.setTypeface(null, android.graphics.Typeface.BOLD);
-        badge.setBackground(Ui.rounded(this, 0x2630D158, 0x5530D158, 1, 999));
+        badge.setBackground(Ui.rounded(this, 0x2630D158, 0x5530D158, 1, 10));
         badge.setPadding(Ui.dp(this, 10), Ui.dp(this, 3), Ui.dp(this, 10), Ui.dp(this, 3));
         LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(-2, -2);
         bLp.setMargins(0, 0, Ui.dp(this, 12), 0);
@@ -1219,9 +1218,9 @@ public final class MainActivity extends Activity {
         top.addView(Ui.softIcon(this, "retry", "刷新测活", () -> startIpv6AutoSync(true)));
         content.addView(top, topLp);
 
-        // 六大分类玻璃胶囊（全部频道 / CCTV 央视 / 各地卫视 / 地方频道 / 港澳台 / 国际高清）
-        ipv6CatRow = Ui.row(this);
-        HorizontalScrollView catScroll = Ui.hScroll(this, ipv6CatRow);
+        // 六大分类统一圆角矩形磨砂玻璃滑动栏（与媒体库顶栏同款设计，焦点丝滑平移零缩放）
+        ipv6CatBar = new Ui.SlidingPillBar(this, 42, 14, 20, 16);
+        HorizontalScrollView catScroll = Ui.hScroll(this, ipv6CatBar);
         catScroll.setTag("h:ipv6Cat");
         content.addView(catScroll);
         content.addView(Ui.gap(this, 10));
@@ -1462,6 +1461,7 @@ public final class MainActivity extends Activity {
         reset("library");
         boolean tv = Ui.tv(this);
         if (libraryItems.isEmpty()) libraryItems = store.cached(MediaLibraryManager.CACHE_KEY);
+        for (Catalog.Item it : libraryItems) MediaScraper.applyOverride(store, it);
         List<MediaLibraryManager.Mount> mounts = MediaLibraryManager.loadMounts(store);
 
         // 若已挂载 Emby 且尚未同步到 v3.6 新数据结构（含透明艺术字 Logo、纯 16:9 横屏大图与极速外挂字幕），静默刷新一次
@@ -1670,34 +1670,31 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        // ---- 子视图 3：媒体库全部分类海报墙（按 Emby 原生分类筛选） ----
+        // ---- 子视图 3：媒体库全部分类海报墙（按 Emby 原生分类筛选，统一圆角矩形平移导航栏） ----
         if ("all".equals(activeLibNav)) {
             content.addView(floatingTopNav);
-            libraryCatRow = Ui.row(this);
+            Ui.SlidingPillBar libCatBar = new Ui.SlidingPillBar(this, 42, 14, 18, 16);
             List<String> catOrder = new ArrayList<>();
             catOrder.add("全部");
             catOrder.addAll(byCategory.keySet());
             final List<Button> catButtons = new ArrayList<>();
             for (int i = 0; i < catOrder.size(); i++) {
+                final int idx = i;
                 final String cat = catOrder.get(i);
                 int cnt = "全部".equals(cat) ? mountScoped.size() : byCategory.get(cat).size();
-                Button chip = Ui.chipOutline(this, cat + " (" + cnt + ")", cat.equals(activeLibraryCategory), () -> {
+                Button chip = libCatBar.addTab(cat + " (" + cnt + ")", null, cat.equals(activeLibraryCategory), () -> {
                     activeLibraryCategory = cat;
-                    for (int k = 0; k < catButtons.size(); k++) {
-                        catButtons.get(k).setSelected(catOrder.get(k).equals(activeLibraryCategory));
-                    }
+                    libCatBar.setSelectedIndex(idx, true);
                     shown.clear();
                     if ("全部".equals(cat)) shown.addAll(mountScoped);
                     else shown.addAll(byCategory.get(cat));
                     refresh();
                     status.setText(activeMountLabel + " · " + cat + " · 共 " + shown.size() + " 部影片");
                 });
-                chip.setId(View.generateViewId());
                 if (navFocusAnchor[0] != null) chip.setNextFocusUpId(navFocusAnchor[0].getId());
                 catButtons.add(chip);
-                libraryCatRow.addView(chip);
             }
-            content.addView(Ui.hScroll(this, libraryCatRow));
+            content.addView(Ui.hScroll(this, libCatBar));
             content.addView(Ui.gap(this, 6));
 
             shown.clear();
@@ -1874,47 +1871,41 @@ public final class MainActivity extends Activity {
         status.setText(activeMountLabel + " · 共 " + byCategory.size() + " 个分类 · " + mountScoped.size() + " 部影片");
     }
 
-    /** 构建参考图一顶部悬浮毛玻璃胶囊栏：左上角当前媒体库标识 + 顶部居中 [ 首页 | 清单 | 媒体库 | 设置 | 🔍 ]。 */
+    /** 构建媒体库顶部悬浮磨砂圆角矩形导航条（适当扩大尺寸 + 丝滑水平平移指示器，全程零放大变形）。 */
     private LinearLayout buildLibraryFloatingTopNav(List<MediaLibraryManager.Mount> mounts, String activeMountLabel, View[] primaryFocusOut) {
         LinearLayout bar = Ui.row(this);
         bar.setClipChildren(false);
         bar.setClipToPadding(false);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(Ui.dp(this, 12), Ui.dp(this, 10), Ui.dp(this, Ui.tv(this) ? 84 : 12), Ui.dp(this, 10));
+        bar.setPadding(Ui.dp(this, 16), Ui.dp(this, 12), Ui.dp(this, Ui.tv(this) ? 88 : 16), Ui.dp(this, 10));
 
-        // 左上角：当前媒体库悬浮玻璃徽标（点击切换/挂载 Emby/网盘）
+        // 左上角：当前媒体库悬浮圆角矩形玻璃徽标（与居中导航条同高同圆角，无缩放）
         Button mountBadge = new Button(this);
         mountBadge.setAllCaps(false);
         mountBadge.setText(mounts.isEmpty() ? "＋ 挂载库" : ("▶  " + activeMountLabel + " ▾"));
-        mountBadge.setTextSize(13);
+        mountBadge.setTextSize(14);
         mountBadge.setTypeface(null, android.graphics.Typeface.BOLD);
         mountBadge.setSingleLine(true);
-        mountBadge.setPadding(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
-        mountBadge.setMinHeight(Ui.dp(this, 36));
+        mountBadge.setPadding(Ui.dp(this, 20), 0, Ui.dp(this, 20), 0);
+        mountBadge.setMinHeight(Ui.dp(this, 52));
         android.graphics.drawable.StateListDrawable mbBg = new android.graphics.drawable.StateListDrawable();
-        mbBg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
-        mbBg.addState(new int[]{}, Ui.glassRect(this, 0x7A161C2B, 0x5C0E121D, 0x44FFFFFF, 1, 999));
+        mbBg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 16));
+        mbBg.addState(new int[]{}, Ui.glassRect(this, 0xCC181C26, 0xB8111520, 0x44FFFFFF, 1, 16));
         mountBadge.setBackground(mbBg);
         mountBadge.setTextColor(new android.content.res.ColorStateList(
                 new int[][]{{android.R.attr.state_focused}, {-android.R.attr.state_focused}},
                 new int[]{Ui.ON_WHITE, 0xFFF5F5F7}));
         mountBadge.setId(View.generateViewId());
+        if (Build.VERSION.SDK_INT >= 21) mountBadge.setElevation(Ui.dp(this, 10));
         Ui.focusable(mountBadge, this);
         Ui.plain(mountBadge);
         mountBadge.setOnClickListener(v -> openLibraryDropdown(mounts));
-        mountBadge.setOnFocusChangeListener((v, focused) -> { if (Ui.tv(this)) Ui.focusLift(v, focused, 1.05f); });
-        bar.addView(mountBadge, new LinearLayout.LayoutParams(-2, Ui.dp(this, 36)));
+        bar.addView(mountBadge, new LinearLayout.LayoutParams(-2, Ui.dp(this, 52)));
 
         bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
 
-        // 顶部居中悬浮磨砂玻璃胶囊组：[ 首页 | 清单 | 媒体库 | 设置 | 🔍 ]
-        LinearLayout pill = Ui.row(this);
-        pill.setClipChildren(false);
-        pill.setClipToPadding(false);
-        pill.setGravity(Gravity.CENTER_VERTICAL);
-        pill.setBackground(Ui.glassRect(this, 0xB8181A22, 0xA811131A, 0x3CFFFFFF, 1, 999));
-        pill.setPadding(Ui.dp(this, 5), Ui.dp(this, 4), Ui.dp(this, 5), Ui.dp(this, 4));
-        if (Build.VERSION.SDK_INT >= 21) pill.setElevation(Ui.dp(this, 10));
+        // 顶部居中加大版磨砂圆角矩形平移导航栏：[ 首页 | 清单 | 媒体库 | 设置 | 🔍 ]
+        Ui.SlidingPillBar pill = new Ui.SlidingPillBar(this, 44, 15, 24, 16);
 
         String[][] navDefs = {
                 {"home", "首页"},
@@ -1926,58 +1917,21 @@ public final class MainActivity extends Activity {
         for (String[] def : navDefs) {
             final String key = def[0];
             boolean sel = key.equals(activeLibNav);
-            Button nb = new Button(this);
-            nb.setAllCaps(false);
-            nb.setText("search".equals(key) ? "" : def[1]);
-            nb.setTextSize(13);
-            nb.setTypeface(null, sel ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-            nb.setSingleLine(true);
-            nb.setMinimumWidth(0);
-            nb.setMinWidth(0);
-            nb.setMinimumHeight(0);
-            nb.setMinHeight(Ui.dp(this, 32));
-            nb.setGravity(Gravity.CENTER);
-            if ("search".equals(key)) {
-                int icSz = Ui.dp(this, 17);
-                NavIcon sIcon = new NavIcon("search", icSz, sel ? Ui.ON_WHITE : 0xE6F5F5F7);
-                sIcon.setBounds(0, 0, icSz, icSz);
-                nb.setCompoundDrawables(sIcon, null, null, null);
-                nb.setTag(sIcon);
-                nb.setPadding(Ui.dp(this, 11), 0, Ui.dp(this, 11), 0);
-                nb.setContentDescription("媒体库独立搜索");
-            } else {
-                nb.setPadding(Ui.dp(this, 16), 0, Ui.dp(this, 16), 0);
-            }
-            android.graphics.drawable.StateListDrawable nBg = new android.graphics.drawable.StateListDrawable();
-            nBg.addState(new int[]{android.R.attr.state_focused}, Ui.rounded(this, 0xFFFFFFFF, 0, 0, 999));
-            nBg.addState(new int[]{android.R.attr.state_selected}, Ui.rounded(this, 0x38FFFFFF, 0x4CFFFFFF, 1, 999));
-            nBg.addState(new int[]{}, new android.graphics.drawable.ColorDrawable(0x00000000));
-            nb.setBackground(nBg);
-            nb.setSelected(sel);
-            nb.setTextColor(new android.content.res.ColorStateList(
-                    new int[][]{{android.R.attr.state_focused}, {android.R.attr.state_selected}, {-android.R.attr.state_selected}},
-                    new int[]{Ui.ON_WHITE, 0xFFFFFFFF, 0xCCF5F5F7}));
-            nb.setId(View.generateViewId());
-            Ui.focusable(nb, this);
-            Ui.plain(nb);
-            nb.setOnFocusChangeListener((v, focused) -> {
-                Object t = v.getTag();
-                if (t instanceof NavIcon) ((NavIcon) t).setColor(focused ? Ui.ON_WHITE : (v.isSelected() ? 0xFFFFFFFF : 0xE6F5F5F7));
-                if (Ui.tv(this)) Ui.focusLift(v, focused, 1.04f);
-            });
-            nb.setOnClickListener(v -> {
-                if ("settings".equals(key)) {
-                    openLibrarySettingsMenu(mounts);
-                } else {
-                    activeLibNav = key;
-                    if ("home".equals(key)) activeLibraryCategory = "全部";
-                    library();
-                }
-            });
+            Button nb = pill.addTab(
+                    "search".equals(key) ? "" : def[1],
+                    "search".equals(key) ? "search" : null,
+                    sel,
+                    () -> {
+                        if ("settings".equals(key)) {
+                            openLibrarySettingsMenu(mounts);
+                        } else {
+                            activeLibNav = key;
+                            if ("home".equals(key)) activeLibraryCategory = "全部";
+                            library();
+                        }
+                    });
+            if ("search".equals(key)) nb.setContentDescription("媒体库独立搜索");
             if (sel || primaryFocusOut[0] == null) primaryFocusOut[0] = nb;
-            LinearLayout.LayoutParams nlp = new LinearLayout.LayoutParams("search".equals(key) ? Ui.dp(this, 38) : -2, Ui.dp(this, 32));
-            nlp.setMargins(Ui.dp(this, 2), 0, Ui.dp(this, 2), 0);
-            pill.addView(nb, nlp);
         }
         bar.addView(pill);
         bar.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
@@ -2348,13 +2302,15 @@ public final class MainActivity extends Activity {
         Set<String> seen = new HashSet<>();
         for (Catalog.Item it : store.cached(MediaLibraryManager.RESUME_KEY)) {
             if (activeMountFilter.isEmpty() || it.source.endsWith(":" + activeMountFilter)) {
-                if (seen.add(Catalog.titleKey(it.title))) out.add(it);
+                MediaScraper.applyOverride(store, it);
+                if (seen.add(Store.historyKey(it))) out.add(it);
             }
         }
         for (Catalog.Item h : store.items("history")) {
             if ((h.source.startsWith("emby:") || h.source.startsWith("cloud:"))
                     && (activeMountFilter.isEmpty() || h.source.endsWith(":" + activeMountFilter))) {
-                if (seen.add(Catalog.titleKey(Catalog.seriesTitle(h)))) {
+                MediaScraper.applyOverride(store, h);
+                if (seen.add(Store.historyKey(h))) {
                     h.resumeMs = store.position(h.url);
                     out.add(h);
                 }
@@ -2673,36 +2629,34 @@ public final class MainActivity extends Activity {
     }
 
     private void renderIpv6Categories() {
-        if (ipv6CatRow == null || !"live".equals(page)) return;
+        if (ipv6CatBar == null || !"live".equals(page)) return;
         Map<String, Integer> counts = new HashMap<>();
         for (Catalog.Item it : ipv6Channels) {
             counts.put(it.group, (counts.containsKey(it.group) ? counts.get(it.group) : 0) + 1);
         }
-        // 原地更新已有分类胶囊的文案与选中态，绝不 removeAllViews() 销毁当前聚焦按钮（防止焦点丢失跳回左侧侧栏）
-        if (ipv6CatRow.getChildCount() == Ipv6LiveManager.CATEGORIES.length) {
+        // 原地更新已有分类标签文案与选中态，绝不销毁当前聚焦按钮（防止焦点丢失跳回左侧侧栏）
+        if (ipv6CatBar.getTabCount() == Ipv6LiveManager.CATEGORIES.length) {
+            int selIdx = 0;
             for (int i = 0; i < Ipv6LiveManager.CATEGORIES.length; i++) {
-                View child = ipv6CatRow.getChildAt(i);
-                if (!(child instanceof Button)) continue;
                 String cat = Ipv6LiveManager.CATEGORIES[i];
                 int count = Ipv6LiveManager.CAT_ALL.equals(cat) ? ipv6Channels.size() : (counts.containsKey(cat) ? counts.get(cat) : 0);
                 String label = count > 0 ? (cat + " (" + count + ")") : cat;
-                Button chip = (Button) child;
-                if (!label.equals(chip.getText().toString())) chip.setText(label);
-                chip.setSelected(cat.equals(ipv6Category));
+                ipv6CatBar.setTabText(i, label);
+                if (cat.equals(ipv6Category)) selIdx = i;
             }
+            ipv6CatBar.setSelectedIndex(selIdx, true);
             return;
         }
-        ipv6CatRow.removeAllViews();
         for (int i = 0; i < Ipv6LiveManager.CATEGORIES.length; i++) {
+            final int idx = i;
             final String cat = Ipv6LiveManager.CATEGORIES[i];
             int count = Ipv6LiveManager.CAT_ALL.equals(cat) ? ipv6Channels.size() : (counts.containsKey(cat) ? counts.get(cat) : 0);
             String label = count > 0 ? (cat + " (" + count + ")") : cat;
-            Button chip = Ui.chipOutline(this, label, cat.equals(ipv6Category), () -> {
+            ipv6CatBar.addTab(label, null, cat.equals(ipv6Category), () -> {
                 ipv6Category = cat;
-                renderIpv6Categories();
+                ipv6CatBar.setSelectedIndex(idx, true);
                 filterIpv6();
             });
-            ipv6CatRow.addView(chip);
         }
     }
 
@@ -4022,9 +3976,19 @@ public final class MainActivity extends Activity {
             restoring = true;
             try { mine(); } finally { restoring = false; }
         } else if (page.equals("live") || page.equals("ipv6")) filterIpv6();
-        else if (page.equals("home")) {
+        else if (page.equals("library")) {
+            if (MediaScraper.metadataDirty) {
+                MediaScraper.metadataDirty = false;
+                libraryItems = store.cached(MediaLibraryManager.CACHE_KEY);
+                restoring = true;
+                try { library(); } finally { restoring = false; }
+            }
+        } else if (page.equals("home")) {
             int f = store.array("favorites").length(), h = store.array("history").length();
-            if (f != homeFavCount || h != homeHistCount) home();
+            if (f != homeFavCount || h != homeHistCount || MediaScraper.metadataDirty) {
+                MediaScraper.metadataDirty = false;
+                home();
+            }
         }
     }
 

@@ -590,24 +590,24 @@ final class Ui {
         return s;
     }
 
-    /** 极简小漏斗筛选图标按钮（Apple TV+ 玻璃圆胶囊，聚焦纯白） */
+    /** 极简小漏斗筛选图标按钮（与统一圆角矩形导航栏协调对齐，无缩放变形） */
     static Button filterIcon(Context c,boolean active,Runnable action){
         Button b=new Button(c);
         b.setSelected(active);
         StateListDrawable s=new StateListDrawable();
-        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,999));
-        s.addState(new int[]{android.R.attr.state_selected},glassRect(c,0x440A84FF,0x280A84FF,0x8864B5FF,1,999));
-        s.addState(new int[]{},glassRect(c,0x22FFFFFF,0x10FFFFFF,GLASS_RIM,1,999));
+        s.addState(new int[]{android.R.attr.state_focused},rounded(c,0xFFFFFFFF,0,0,14));
+        s.addState(new int[]{android.R.attr.state_selected},glassRect(c,0x440A84FF,0x280A84FF,0x8864B5FF,1,14));
+        s.addState(new int[]{},glassRect(c,0xCC181C26,0xB8111520,0x42FFFFFF,1,14));
         b.setBackground(s);
-        b.setMinWidth(dp(c,38));b.setMinHeight(dp(c,38));b.setPadding(dp(c,10),0,dp(c,10),0);
-        final NavIcon icon=new NavIcon("filter",dp(c,18),active?ACCENT_LIGHT:TEXT);
-        icon.setBounds(0,0,dp(c,18),dp(c,18));
+        b.setMinWidth(dp(c,48));b.setMinHeight(dp(c,48));b.setPadding(dp(c,12),0,dp(c,12),0);
+        final NavIcon icon=new NavIcon("filter",dp(c,19),active?ACCENT_LIGHT:TEXT);
+        icon.setBounds(0,0,dp(c,19),dp(c,19));
         b.setCompoundDrawables(icon,null,null,null);
         b.setGravity(Gravity.CENTER);b.setContentDescription("筛选");
         focusable(b,c);b.setOnClickListener(v->action.run());plain(b);
         b.setOnFocusChangeListener((v,focused)->icon.setColor(focused?ON_WHITE:(b.isSelected()?ACCENT_LIGHT:TEXT)));
-        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(c,38),dp(c,38));
-        lp.setMargins(dp(c,6),dp(c,3),dp(c,3),dp(c,3));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(c,48),dp(c,48));
+        lp.setMargins(dp(c,8),dp(c,3),dp(c,3),dp(c,3));
         b.setLayoutParams(lp);
         return b;
     }
@@ -1312,4 +1312,187 @@ final class Ui {
     }
     static void message(Context c,String text){UiDialog.message((Activity)c,"提示",text);}
     static void toast(Context c,String text){Toast.makeText(c,text,Toast.LENGTH_SHORT).show();}
+
+    /**
+     * 统一圆角矩形磨砂玻璃滑动导航栏（媒体库顶栏 / 电视台分类栏 / 电影剧集分类栏共用）：
+     *   - 焦点左右移动时，底层高光圆角矩形指示器丝滑水平平移与自适应宽度，全程零缩放变形！
+     *   - 聚焦时指示器呈纯净磨砂亮白（深炭黑字），失焦后平滑停驻在当前选中项并转为半透毛玻璃选中态。
+     */
+    static final class SlidingPillBar extends FrameLayout {
+        private final View indicator;
+        private final LinearLayout tabRow;
+        private final java.util.List<Button> tabs = new java.util.ArrayList<>();
+        private final int itemHeightPx, textSizeSp, padHPx, innerRadiusDp;
+        private int selectedIndex = 0;
+        private int currentTargetIndex = -1;
+        private boolean barFocused = false;
+        private boolean indicatorPositioned = false;
+        private android.animation.ValueAnimator slideAnim;
+        private final Runnable syncFocusTask = () -> syncVisuals(true);
+
+        SlidingPillBar(Context c, int itemHeightDp, int textSizeSp, int padHDp, int outerRadiusDp) {
+            super(c);
+            this.itemHeightPx = dp(c, itemHeightDp);
+            this.textSizeSp = textSizeSp;
+            this.padHPx = dp(c, padHDp);
+            this.innerRadiusDp = Math.max(8, outerRadiusDp - 4);
+            setClipChildren(true);
+            setClipToPadding(true);
+            setBackground(glassRect(c, 0xCC181C26, 0xB8111520, 0x44FFFFFF, 1, outerRadiusDp));
+            int pad = dp(c, 5);
+            setPadding(pad, pad, pad, pad);
+            if (Build.VERSION.SDK_INT >= 21) setElevation(dp(c, 10));
+
+            indicator = new View(c);
+            indicator.setVisibility(View.INVISIBLE);
+            addView(indicator, new FrameLayout.LayoutParams(0, itemHeightPx, Gravity.START | Gravity.CENTER_VERTICAL));
+
+            tabRow = new LinearLayout(c);
+            tabRow.setOrientation(LinearLayout.HORIZONTAL);
+            tabRow.setGravity(Gravity.CENTER_VERTICAL);
+            addView(tabRow, new FrameLayout.LayoutParams(-2, itemHeightPx, Gravity.START | Gravity.CENTER_VERTICAL));
+
+            tabRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
+                if (tabs.isEmpty()) return;
+                syncVisuals(indicatorPositioned);
+            });
+        }
+
+        Button addTab(String label, String iconKey, boolean selected, Runnable onClick) {
+            final int myIdx = tabs.size();
+            Context c = getContext();
+            Button nb = new Button(c);
+            nb.setAllCaps(false);
+            nb.setText(label == null ? "" : label);
+            nb.setTextSize(textSizeSp);
+            nb.setSingleLine(true);
+            nb.setMinimumWidth(0);
+            nb.setMinWidth(0);
+            nb.setMinimumHeight(0);
+            nb.setMinHeight(itemHeightPx);
+            nb.setGravity(Gravity.CENTER);
+            nb.setBackground(null);
+            if (iconKey != null && !iconKey.isEmpty()) {
+                int icSz = dp(c, textSizeSp + 5);
+                NavIcon ic = new NavIcon(iconKey, icSz, 0xE6F5F5F7);
+                ic.setBounds(0, 0, icSz, icSz);
+                nb.setCompoundDrawables(ic, null, null, null);
+                nb.setTag(ic);
+                if (label == null || label.isEmpty()) {
+                    nb.setPadding(dp(c, 15), 0, dp(c, 15), 0);
+                } else {
+                    nb.setCompoundDrawablePadding(dp(c, 7));
+                    nb.setPadding(padHPx, 0, padHPx, 0);
+                }
+            } else {
+                nb.setPadding(padHPx, 0, padHPx, 0);
+            }
+            nb.setId(View.generateViewId());
+            focusable(nb, c);
+            plain(nb);
+            nb.setSelected(selected);
+            if (selected) selectedIndex = myIdx;
+            nb.setOnFocusChangeListener((v, focused) -> {
+                removeCallbacks(syncFocusTask);
+                post(syncFocusTask);
+            });
+            nb.setOnClickListener(v -> {
+                selectedIndex = myIdx;
+                syncVisuals(true);
+                if (onClick != null) onClick.run();
+            });
+            tabs.add(nb);
+            boolean iconOnly = iconKey != null && !iconKey.isEmpty() && (label == null || label.isEmpty());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(iconOnly ? dp(c, 52) : -2, itemHeightPx);
+            lp.setMargins(dp(c, 2), 0, dp(c, 2), 0);
+            tabRow.addView(nb, lp);
+            return nb;
+        }
+
+        void setSelectedIndex(int idx, boolean animate) {
+            if (idx < 0 || idx >= tabs.size()) return;
+            selectedIndex = idx;
+            for (int i = 0; i < tabs.size(); i++) tabs.get(i).setSelected(i == idx);
+            syncVisuals(animate);
+        }
+
+        void setTabText(int idx, String label) {
+            if (idx < 0 || idx >= tabs.size()) return;
+            Button b = tabs.get(idx);
+            if (!String.valueOf(label).equals(b.getText().toString())) {
+                b.setText(label);
+                post(() -> syncVisuals(true));
+            }
+        }
+
+        int getTabCount() { return tabs.size(); }
+        Button getTab(int idx) { return (idx >= 0 && idx < tabs.size()) ? tabs.get(idx) : null; }
+
+        private void syncVisuals(boolean animate) {
+            if (tabs.isEmpty()) return;
+            int focusedIdx = -1;
+            for (int i = 0; i < tabs.size(); i++) {
+                if (tabs.get(i).isFocused()) { focusedIdx = i; break; }
+            }
+            boolean nowFocused = focusedIdx >= 0;
+            int targetIdx = nowFocused ? focusedIdx : Math.max(0, Math.min(selectedIndex, tabs.size() - 1));
+            for (int i = 0; i < tabs.size(); i++) {
+                Button b = tabs.get(i);
+                boolean isTarget = (i == targetIdx);
+                boolean isWhitePill = nowFocused && isTarget;
+                int col = isWhitePill ? ON_WHITE : (isTarget ? 0xFFFFFFFF : 0xB8F5F5F7);
+                b.setTextColor(col);
+                b.setTypeface(null, isTarget ? Typeface.BOLD : Typeface.NORMAL);
+                Object tag = b.getTag();
+                if (tag instanceof NavIcon) {
+                    ((NavIcon) tag).setColor(col);
+                    b.invalidate();
+                }
+            }
+
+            Button target = tabs.get(targetIdx);
+            int targetW = target.getWidth();
+            float targetX = target.getLeft();
+            if (targetW <= 0) return;
+
+            Context c = getContext();
+            if (barFocused != nowFocused || !indicatorPositioned) {
+                indicator.setBackground(nowFocused
+                        ? rounded(c, 0xFFFFFFFF, 0, 0, innerRadiusDp)
+                        : glassRect(c, 0x42FFFFFF, 0x26FFFFFF, 0x62FFFFFF, 1, innerRadiusDp));
+                barFocused = nowFocused;
+            }
+            indicator.setVisibility(View.VISIBLE);
+
+            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) indicator.getLayoutParams();
+            if (!animate || !indicatorPositioned) {
+                if (slideAnim != null) slideAnim.cancel();
+                lp.width = targetW;
+                indicator.setLayoutParams(lp);
+                indicator.setTranslationX(targetX);
+                indicatorPositioned = true;
+                currentTargetIndex = targetIdx;
+                return;
+            }
+
+            final float startX = indicator.getTranslationX();
+            final int startW = lp.width > 0 ? lp.width : targetW;
+            if (Math.abs(startX - targetX) < 1f && Math.abs(startW - targetW) <= 1) {
+                currentTargetIndex = targetIdx;
+                return;
+            }
+            if (slideAnim != null) slideAnim.cancel();
+            slideAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
+            slideAnim.setDuration(190);
+            slideAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(2.2f));
+            slideAnim.addUpdateListener(anim -> {
+                float f = (Float) anim.getAnimatedValue();
+                indicator.setTranslationX(startX + (targetX - startX) * f);
+                lp.width = Math.round(startW + (targetW - startW) * f);
+                indicator.setLayoutParams(lp);
+            });
+            slideAnim.start();
+            currentTargetIndex = targetIdx;
+        }
+    }
 }

@@ -93,6 +93,8 @@ public final class DetailActivity extends Activity {
         if (active >= 0) item = choices.get(active);
         boolean isPersonalLibrary = item.source.startsWith("emby:") || item.source.startsWith("cloud:");
         item.title = Catalog.seriesTitle(item);
+        if (item.seriesId.isEmpty() && !item.vodId.isEmpty()) item.seriesId = item.vodId;
+        MediaScraper.applyOverride(store, item);
         if (!isPersonalLibrary) item.url = "";
 
         // ---- 根节点：全屏铺满高清背景海报 + 电影级渐变遮罩 + 悬浮顶栏 + 内容滚动层 ----
@@ -227,7 +229,14 @@ public final class DetailActivity extends Activity {
         dropLp.setMargins(0, 0, Ui.dp(this, 10), 0);
         actionRow.addView(sourceDropBtn, dropLp);
 
-        moreBtn = floatingCircleIcon("more", "更多操作（完整简介 / 换源搜索）", this::openMoreMenu, 44);
+        if (item.source.startsWith("emby:") || item.source.startsWith("cloud:")) {
+            Button editMetaBtn = dropdownPill("更改元数据", this::openEditMetadataDialog);
+            LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
+            metaLp.setMargins(0, 0, Ui.dp(this, 10), 0);
+            actionRow.addView(editMetaBtn, metaLp);
+        }
+
+        moreBtn = floatingCircleIcon("more", "更多操作（更改元数据 / 完整简介 / 换源搜索）", this::openMoreMenu, 44);
         actionRow.addView(moreBtn, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
 
         heroCol.addView(actionRow, new LinearLayout.LayoutParams(-2, -2));
@@ -438,17 +447,23 @@ public final class DetailActivity extends Activity {
             backdropFetchStarted = true;
             final String qTitle = film.title;
             final String qYear = film.year;
-            final boolean isTv = film.category.contains("剧") || film.category.contains("综艺")
-                    || film.category.contains("动漫") || "series".equals(film.group);
+            final boolean isTv = "series".equals(film.group) || film.category.contains("剧")
+                    || film.category.contains("综艺") || film.category.contains("动漫");
+            final MediaScraper.TmdbArtwork manualOvr = MediaScraper.loadOverride(store, film);
+            final boolean hasNativeEmbyBackdrop = film.source.startsWith("emby:") && film.backdrop.contains("/Images/Backdrop");
             worker.execute(() -> {
-                MediaScraper.TmdbArtwork art = MediaScraper.fetchRichArtwork(store, qTitle, qYear, isTv);
+                MediaScraper.TmdbArtwork art = (manualOvr != null && manualOvr.tmdbId > 0)
+                        ? manualOvr
+                        : MediaScraper.fetchRichArtwork(store, qTitle, qYear, isTv);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    if (!art.backdrop.isEmpty() && backdropView != null) {
+                    // 若是 Emby 原生带横幅的作品且未手动改元数据，不覆盖 Emby 原生剧照，避免同名新剧被误换旧片剧照
+                    boolean canReplaceBackdrop = (manualOvr != null) || !hasNativeEmbyBackdrop;
+                    if (!art.backdrop.isEmpty() && backdropView != null && canReplaceBackdrop) {
                         item.backdrop = art.backdrop;
                         Images.loadHd(DetailActivity.this, art.backdrop, backdropView, 1920, 1080);
                     }
-                    if (!art.logo.isEmpty() && titleLogoView != null) {
+                    if (!art.logo.isEmpty() && titleLogoView != null && (manualOvr != null || item.logo.isEmpty())) {
                         Images.loadLogo(DetailActivity.this, art.logo, titleLogoView, () -> {
                             if (titleLogoView != null) titleLogoView.setVisibility(View.VISIBLE);
                             if (titleView != null) titleView.setVisibility(View.GONE);
@@ -609,17 +624,193 @@ public final class DetailActivity extends Activity {
 
     private void openMoreMenu() {
         List<String> opts = new ArrayList<>();
+        opts.add("更改元数据（重新匹配 TMDB 剧集/电影）");
         if (!fullSummary.isEmpty()) opts.add("查看完整剧情简介");
         if (currentRoutes.size() > 1) opts.add("切换播放线路（当前：" + activeRouteName + "）");
-        opts.add("手动换源搜索");
+        if (!item.source.startsWith("emby:") && !item.source.startsWith("cloud:")) opts.add("手动换源搜索");
         opts.add("返回首页");
         UiDialog.list(this, item.title, opts.toArray(new String[0]), -1, idx -> {
             String pick = opts.get(idx);
-            if (pick.startsWith("查看完整")) showFullSummary(item.title, fullSummary);
+            if (pick.startsWith("更改元数据")) openEditMetadataDialog();
+            else if (pick.startsWith("查看完整")) showFullSummary(item.title, fullSummary);
             else if (pick.startsWith("切换播放线路")) openRouteDropdown();
             else if (pick.startsWith("手动换源")) searchOtherSources();
             else goHome();
         });
+    }
+
+    /** Infuse / VidHub 风格「更改元数据」弹窗：支持按片名、年份、剧集/电影类型或 TMDB ID 重新精准匹配并同步更新历史记录与媒体库！ */
+    private void openEditMetadataDialog() {
+        LinearLayout panel = Ui.column(this);
+        panel.setClipChildren(false);
+        panel.setClipToPadding(false);
+
+        TextView tip = Ui.label(this, "输入片名或 TMDB ID（如 tv/222289），精准指定剧集/电影与年份，立即同步更新详情页、媒体库与历史记录：", 12, Ui.MUTED);
+        panel.addView(tip);
+        panel.addView(Ui.gap(this, 10));
+
+        LinearLayout inputRow = Ui.row(this);
+        EditText queryInput = Ui.input(this, "片名或 TMDB ID（如 哈利波特）");
+        queryInput.setText(item.title);
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
+        qLp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        inputRow.addView(queryInput, qLp);
+
+        EditText yearInput = Ui.input(this, "年份(可选)");
+        yearInput.setText(item.year);
+        LinearLayout.LayoutParams yLp = new LinearLayout.LayoutParams(Ui.dp(this, 110), Ui.dp(this, 44));
+        inputRow.addView(yearInput, yLp);
+        panel.addView(inputRow);
+        panel.addView(Ui.gap(this, 10));
+
+        final String[] typeFilter = {("series".equals(item.group) || item.category.contains("剧")) ? "tv" : "all"};
+        LinearLayout ctrlRow = Ui.row(this);
+        Ui.SlidingPillBar typeBar = new Ui.SlidingPillBar(this, 36, 13, 14, 12);
+        final LinearLayout resultsBox = Ui.column(this);
+        final TextView searchStatus = Ui.label(this, "正在搜索 TMDB 候选作品…", 12, Ui.MUTED);
+        final Dialog[] dlgRef = {null};
+
+        final Runnable doSearch = () -> {
+            String q = queryInput.getText().toString().trim();
+            String y = yearInput.getText().toString().trim();
+            if (q.isEmpty()) {
+                searchStatus.setText("请输入片名或 TMDB ID");
+                return;
+            }
+            searchStatus.setText("正在搜索 TMDB「" + q + "」…");
+            resultsBox.removeAllViews();
+            worker.execute(() -> {
+                List<MediaScraper.TmdbCandidate> list = MediaScraper.searchTmdbCandidates(store, q, y, typeFilter[0]);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    resultsBox.removeAllViews();
+                    if (list.isEmpty()) {
+                        searchStatus.setText("未找到匹配的 TMDB 作品，可尝试简化片名、清空年份或切换「全部/剧集/电影」");
+                        return;
+                    }
+                    searchStatus.setText("找到 " + list.size() + " 条匹配结果，点击即可应用并同步修正历史记录：");
+                    for (MediaScraper.TmdbCandidate cand : list) {
+                        resultsBox.addView(buildTmdbCandidateRow(cand, () -> {
+                            searchStatus.setText("正在拉取 4K 海报与高清元数据…");
+                            worker.execute(() -> {
+                                MediaScraper.TmdbArtwork art = MediaScraper.fetchTmdbDetailsById(store, cand.tmdbId, cand.mediaType);
+                                if (art.title.isEmpty()) art.title = cand.title;
+                                if (art.poster.isEmpty()) art.poster = cand.poster;
+                                if (art.backdrop.isEmpty()) art.backdrop = cand.backdrop;
+                                if (art.year.isEmpty()) art.year = cand.year;
+                                if (art.rating.isEmpty()) art.rating = cand.rating;
+                                if (art.overview.isEmpty()) art.overview = cand.overview;
+                                MediaScraper.saveOverride(store, item, art);
+                                runOnUiThread(() -> {
+                                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                                    if (isFinishing() || isDestroyed()) return;
+                                    // 立即刷新详情页所有视觉与分集/同类推荐
+                                    titleLogoView.setVisibility(View.GONE);
+                                    titleView.setVisibility(View.VISIBLE);
+                                    tmdbEpisodes.clear();
+                                    backdropFetchStarted = false;
+                                    updateHeroMeta(item);
+                                    if (!selected.isEmpty()) renderEpisodesStrip();
+                                    Ui.toast(DetailActivity.this, "已更改元数据为：" + art.title
+                                            + ("tv".equals(art.mediaType) ? "（剧集" : "（电影")
+                                            + (art.year.isEmpty() ? "）" : (" · " + art.year + "）")));
+                                });
+                            });
+                        }));
+                    }
+                });
+            });
+        };
+
+        typeBar.addTab("全部", null, "all".equals(typeFilter[0]), () -> { typeFilter[0] = "all"; doSearch.run(); });
+        typeBar.addTab("剧集 TV", null, "tv".equals(typeFilter[0]), () -> { typeFilter[0] = "tv"; doSearch.run(); });
+        typeBar.addTab("电影", null, "movie".equals(typeFilter[0]), () -> { typeFilter[0] = "movie"; doSearch.run(); });
+        ctrlRow.addView(typeBar);
+        ctrlRow.addView(new View(this), new LinearLayout.LayoutParams(Ui.dp(this, 10), 1));
+        Button goBtn = Ui.dialogButton(this, "搜索 TMDB", "search", false, doSearch);
+        ctrlRow.addView(goBtn);
+        Button resetBtn = Ui.dialogButton(this, "恢复默认", false, () -> {
+            MediaScraper.clearOverride(store, item);
+            if (dlgRef[0] != null) dlgRef[0].dismiss();
+            Ui.toast(this, "已清除手动元数据覆写，下次进入将恢复原始信息");
+        });
+        ctrlRow.addView(resetBtn);
+        panel.addView(ctrlRow);
+        panel.addView(Ui.gap(this, 10));
+        panel.addView(searchStatus);
+        panel.addView(Ui.gap(this, 8));
+
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.addView(resultsBox);
+        panel.addView(sv, new LinearLayout.LayoutParams(-1, Ui.dp(this, Ui.tv(this) ? 280 : 320)));
+
+        dlgRef[0] = UiDialog.custom(this, "更改元数据 · TMDB 精准匹配", panel, null, null);
+        doSearch.run();
+    }
+
+    private View buildTmdbCandidateRow(MediaScraper.TmdbCandidate cand, Runnable onPick) {
+        LinearLayout row = Ui.row(this);
+        row.setPadding(Ui.dp(this, 10), Ui.dp(this, 8), Ui.dp(this, 12), Ui.dp(this, 8));
+        row.setBackground(Ui.focus());
+        Ui.focusable(row, this);
+        row.setClickable(true);
+        row.setOnClickListener(v -> onPick.run());
+
+        ImageView thumb = new ImageView(this);
+        thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumb.setBackgroundColor(0xFF1A2030);
+        Ui.clipRound(thumb, 8);
+        if (!cand.poster.isEmpty()) Images.load(this, cand.poster, thumb);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(Ui.dp(this, 48), Ui.dp(this, 72));
+        tLp.setMargins(0, 0, Ui.dp(this, 12), 0);
+        row.addView(thumb, tLp);
+
+        LinearLayout info = Ui.column(this);
+        LinearLayout top = Ui.row(this);
+        boolean isTv = "tv".equals(cand.mediaType);
+        TextView typeTag = Ui.label(this, isTv ? "剧集 TV" : "电影", 10, 0xFFFFFFFF);
+        typeTag.setTypeface(null, Typeface.BOLD);
+        typeTag.setBackground(Ui.rounded(this, isTv ? 0xCC0A84FF : 0xCC7B2CBF, 0, 0, 6));
+        typeTag.setPadding(Ui.dp(this, 7), Ui.dp(this, 2), Ui.dp(this, 7), Ui.dp(this, 2));
+        LinearLayout.LayoutParams tagLp = new LinearLayout.LayoutParams(-2, -2);
+        tagLp.setMargins(0, 0, Ui.dp(this, 8), 0);
+        top.addView(typeTag, tagLp);
+
+        TextView nameTv = Ui.label(this, cand.title, 15, 0xFFFFFFFF);
+        nameTv.setTypeface(null, Typeface.BOLD);
+        nameTv.setSingleLine(true);
+        nameTv.setEllipsize(TextUtils.TruncateAt.END);
+        top.addView(nameTv, new LinearLayout.LayoutParams(0, -2, 1));
+
+        String metaRight = (cand.year.isEmpty() ? "" : cand.year)
+                + (cand.rating.isEmpty() ? "" : ("  ★ " + cand.rating));
+        if (!metaRight.isEmpty()) {
+            TextView mr = Ui.label(this, metaRight, 12, Ui.RATING);
+            mr.setTypeface(null, Typeface.BOLD);
+            top.addView(mr);
+        }
+        info.addView(top);
+
+        String subLine = (!cand.originalTitle.isEmpty() && !cand.originalTitle.equals(cand.title) ? (cand.originalTitle + " · ") : "")
+                + "TMDB #" + cand.tmdbId;
+        TextView subTv = Ui.label(this, subLine, 11, Ui.ACCENT_LIGHT);
+        subTv.setSingleLine(true);
+        subTv.setEllipsize(TextUtils.TruncateAt.END);
+        info.addView(subTv);
+
+        if (!cand.overview.isEmpty()) {
+            TextView ov = Ui.label(this, cand.overview, 11, Ui.MUTED);
+            ov.setMaxLines(2);
+            ov.setEllipsize(TextUtils.TruncateAt.END);
+            info.addView(ov);
+        }
+        row.addView(info, new LinearLayout.LayoutParams(0, -2, 1));
+
+        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(-1, -2);
+        rLp.setMargins(0, 0, 0, Ui.dp(this, 8));
+        row.setLayoutParams(rLp);
+        return row;
     }
 
     private void select(int index) {
@@ -1037,7 +1228,13 @@ public final class DetailActivity extends Activity {
             episode.sourceName = item.sourceName;
             if (episode.poster.isEmpty()) episode.poster = item.poster;
             if (episode.backdrop.isEmpty()) episode.backdrop = item.backdrop;
+            if (episode.logo.isEmpty()) episode.logo = item.logo;
             if (episode.vodId.isEmpty()) episode.vodId = item.vodId;
+            if (episode.seriesId.isEmpty()) episode.seriesId = !item.seriesId.isEmpty() ? item.seriesId : item.vodId;
+            if (episode.group.isEmpty()) episode.group = item.group;
+            if (episode.year.isEmpty()) episode.year = item.year;
+            if (episode.category.isEmpty()) episode.category = item.category;
+            if (episode.tmdbId.isEmpty()) episode.tmdbId = item.tmdbId;
             episode.backupUrls.clear();
             String epName = Catalog.episodeTitle(episode);
             for (List<Catalog.Item> routeList : currentRoutes.values()) {
