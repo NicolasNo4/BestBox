@@ -1,15 +1,14 @@
 {
-  "versionCode": 67,
-  "versionName": "3.8.0-tv",
-  "tag": "v3.8.0",
-  "apkName": "BestBox-v3.8.0-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.8.0/BestBox-v3.8.0-tv.apk",
-  "sha256": "cdd52bfd4d2cea6550f3fbaaf2d0fb09f9347d150e031d77ffdefb5ca8f71520",
-  "sizeBytes": 4926930,
+  "versionCode": 68,
+  "versionName": "3.8.1-tv",
+  "tag": "v3.8.1",
+  "apkName": "BestBox-v3.8.1-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.8.1/BestBox-v3.8.1-tv.apk",
+  "sha256": "285c317385894e392cfa6b674798895a5e1b43b97a471b2167f9cefbad05a7d0",
+  "sizeBytes": 5228128,
   "publishedAt": "2026-12-29",
   "notes": [
-    "媒体库顶部导航条加大并改用丝滑水平平移滑块（彻底去除焦点变大变形）；电视台、电影/剧集与左侧主分类栏同步统一为圆角矩形磨砂玻璃风格",
-    "在线点播源全面换血：移除全部失效与普清重广告源，实测精选魔都 4K 超清 / 最大 1080P 及 6 个无插播高清主力源，并内置实时 M3U8 异源插播广告净化引擎",
-    "详情页新增「更改元数据（TMDB 精准匹配）」，支持按片名/年份/剧集电影类型/TMDB ID 随时改配，并彻底修复新美剧播放后历史记录串片成旧电影的根因"
+    "全套替换为全新定制 3D 曜石玻璃立方体 + 发光播放三角桌面图标（自适应前景、圆角/圆形图标全密度覆盖）",
+    "同步替换全部密度 Android TV 桌面横幅（tv_banner）与应用内左侧边栏顶部品牌图标"
   ]
 }

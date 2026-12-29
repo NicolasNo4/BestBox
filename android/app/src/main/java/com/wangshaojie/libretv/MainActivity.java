@@ -145,14 +145,15 @@ public final class MainActivity extends Activity {
                     new int[]{0xE8161E34, 0xE60D1220, 0xEC080B14}));
             nav.setGravity(Gravity.START);
             nav.setPadding(Ui.dp(this, 8), Ui.dp(this, 18), Ui.dp(this, 8), Ui.dp(this, 16));
-            // 顶部极简扁平 BEST 品牌标
+            // 顶部品牌图标（直接加载全新玻璃立方体桌面图标）
             LinearLayout brandRow = Ui.row(this);
             brandRow.setGravity(Gravity.CENTER_VERTICAL);
             brandRow.setPadding(Ui.dp(this, 8), 0, 0, Ui.dp(this, 18));
             ImageView mark = new ImageView(this);
-            mark.setImageDrawable(new Ui.BrandEmblemDrawable(Ui.dp(this, 42)));
-            mark.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            brandRow.addView(mark, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 36)));
+            mark.setImageResource(R.mipmap.ic_launcher);
+            mark.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            Ui.clipRound(mark, 10);
+            brandRow.addView(mark, new LinearLayout.LayoutParams(Ui.dp(this, 40), Ui.dp(this, 40)));
             navBrandSub = Ui.label(this, "BestBox", 15, Ui.TEXT);
             navBrandSub.setTypeface(null, android.graphics.Typeface.BOLD);
             navBrandSub.setPadding(Ui.dp(this, 10), 0, 0, 0);
