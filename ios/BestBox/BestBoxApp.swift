@@ -32,7 +32,8 @@ struct BestBoxApp: App {
 
 struct RootAdaptiveView: View {
     @Environment(\.horizontalSizeClass) private var hSize
-    @State private var selectedTab: BestBoxTab = .library
+    @State private var selectedTab: BestBoxTab? = .library
+    @State private var phoneTab: BestBoxTab = .library
 
     var body: some View {
         if hSize == .regular {
@@ -45,7 +46,7 @@ struct RootAdaptiveView: View {
                 .navigationTitle("BestBox")
             } detail: {
                 NavigationStack {
-                    tabContent(selectedTab)
+                    tabContent(selectedTab ?? .library)
                         .navigationDestination(for: MediaItem.self) { item in
                             MediaDetailView(initialItem: item)
                         }
@@ -53,7 +54,7 @@ struct RootAdaptiveView: View {
             }
         } else {
             // iPhone 底部玻璃导航栏布局
-            TabView(selection: $selectedTab) {
+            TabView(selection: $phoneTab) {
                 ForEach(BestBoxTab.allCases) { tab in
                     NavigationStack {
                         tabContent(tab)
