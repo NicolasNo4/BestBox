@@ -193,7 +193,7 @@ public final class Ipv6LiveManager {
              .trim();
         Matcher m = CCTV_NUM.matcher(s);
         if (m.find()) {
-            String num = m.group(1);
+            String num = m.group(1).replaceFirst("^0+(?!$)", "");
             String plus = m.group(2);
             String label = cctvDisplayName(num + plus);
             if (label != null) return label;
@@ -368,7 +368,7 @@ public final class Ipv6LiveManager {
         final AtomicInteger checked = new AtomicInteger();
         final AtomicInteger removed = new AtomicInteger();
         final JSONObject health = store.object("channel-health");
-        ExecutorService probePool = Executors.newFixedThreadPool(12);
+        ExecutorService probePool = Executors.newFixedThreadPool(16);
         CountDownLatch latch = new CountDownLatch(allRoutes.size());
 
         for (RouteCandidate rc : allRoutes) {
@@ -503,7 +503,7 @@ public final class Ipv6LiveManager {
             item.sourceName = "IPv4 高清源";
             item.source = CACHE_KEY;
             item.headers.putAll(best.headers);
-            for (int i = 1; i < picked.size() && i < 6; i++) {
+            for (int i = 1; i < picked.size() && i < 8; i++) {
                 item.backupUrls.add(picked.get(i).url);
             }
             out.add(item);
@@ -609,7 +609,7 @@ public final class Ipv6LiveManager {
 
         void addCandidate(String url, Map<String, String> headers) {
             if (!seen.add(url)) return;
-            if (routes.size() < 4) routes.add(new RouteCandidate(url, headers));
+            if (routes.size() < 10) routes.add(new RouteCandidate(url, headers));
         }
     }
 }

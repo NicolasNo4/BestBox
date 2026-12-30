@@ -58,6 +58,8 @@ public final class PlayerActivity extends Activity {
     private List<String> currentRoutes = new ArrayList<>();
     private int currentRouteIndex = 0;
     private int fallbackSourceCursor = 0;
+    private int liveChannelRetryPass = 0;
+    private static final int MAX_LIVE_RETRY_PASSES = 1;
     private int consecutiveLiveAutoSkips = 0;
     private static final int MAX_LIVE_AUTO_SKIPS = 5;
 
@@ -802,7 +804,16 @@ public final class PlayerActivity extends Activity {
             }
 
             @Override public void onPlayerError(PlaybackException e) {
-                if (!exiting) handleError(e);
+                if (exiting) return;
+                // 直播因短暂卡顿落后于 HLS 滑动窗口时，直接无缝追帧重连本台，绝不报错切台！
+                if (live() && e.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW && player != null) {
+                    stallStartedAt = 0L;
+                    showFailoverBanner("直播缓冲追帧重连中…");
+                    player.seekToDefaultPosition();
+                    player.prepare();
+                    return;
+                }
+                handleError(e);
             }
         });
         video.setPlayer(player);
@@ -858,6 +869,7 @@ public final class PlayerActivity extends Activity {
 
     private void manualRetry() {
         consecutiveLiveAutoSkips = 0;
+        liveChannelRetryPass = 0;
         prepareCurrentRoute(false);
     }
 
@@ -866,6 +878,7 @@ public final class PlayerActivity extends Activity {
         Catalog.Item item = items.get(index);
         currentRoutes = item.allUrls();
         currentRouteIndex = 0;
+        liveChannelRetryPass = 0;
         prepareCurrentRoute(false);
     }
 
@@ -1062,17 +1075,16 @@ public final class PlayerActivity extends Activity {
             return;
         }
 
-        // 2) 直播：自动跳到下一频道
+        // 2) 直播：绝不擅自跳去别的频道（如把 CCTV5 跳去 CCTV5+），改为重连本台首选线路或提示重试/手动上下换台
         if (live()) {
-            if (items.size() > 1 && consecutiveLiveAutoSkips < MAX_LIVE_AUTO_SKIPS) {
-                consecutiveLiveAutoSkips++;
-                index = (index + 1) % items.size();
-                String nextTitle = items.get(index).title;
-                showFailoverBanner(reason + " · 自动切台至 " + nextTitle);
-                prepare();
+            if (liveChannelRetryPass < MAX_LIVE_RETRY_PASSES && !currentRoutes.isEmpty()) {
+                liveChannelRetryPass++;
+                currentRouteIndex = 0;
+                showFailoverBanner(reason + " · 正在自动重连当前频道…");
+                prepareCurrentRoute(true);
                 return;
             }
-            showTerminalError(reason + "，连续尝试多条线路均无法播放，可按「重试」或「切换源」。");
+            showTerminalError(reason + "，当前频道所有备用线路均拥堵或不可用。可按「重试」重连，或按上下键切换其他频道。");
             return;
         }
 

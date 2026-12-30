@@ -43,8 +43,13 @@ public final class AppUpdater {
 
     private AppUpdater() {}
 
-    /** 解析 GitHub 上的 update.json 清单。 */
+    /** 解析 GitHub 上的 update.json 清单（默认按当前安装包风味 tv / pad / phone 自动匹配对应 APK）。 */
     public static ReleaseInfo parse(String json) throws JSONException {
+        return parse(json, BuildConfig.DEVICE_FLAVOR);
+    }
+
+    /** 按指定设备风味（tv / pad / phone）解析 update.json，确保手机/平板/电视各自只下载对应端安装包。 */
+    public static ReleaseInfo parse(String json, String deviceFlavor) throws JSONException {
         JSONObject j = new JSONObject(json);
         ReleaseInfo info = new ReleaseInfo();
         info.versionCode = j.optInt("versionCode", 0);
@@ -55,6 +60,24 @@ public final class AppUpdater {
         info.sha256 = j.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
         info.sizeBytes = j.optLong("sizeBytes", 0L);
         info.publishedAt = j.optString("publishedAt", "").trim();
+
+        JSONObject flavors = j.optJSONObject("flavors");
+        if (flavors != null && deviceFlavor != null && !deviceFlavor.isEmpty()) {
+            JSONObject fObj = flavors.optJSONObject(deviceFlavor);
+            if (fObj != null) {
+                String fUrl = fObj.optString("apkUrl", "").trim();
+                if (!fUrl.isEmpty()) {
+                    info.apkUrl = fUrl;
+                    String fName = fObj.optString("apkName", "").trim();
+                    if (!fName.isEmpty()) info.apkName = fName;
+                    String fVer = fObj.optString("versionName", "").trim();
+                    if (!fVer.isEmpty()) info.versionName = fVer;
+                    info.sha256 = fObj.optString("sha256", "").trim().toLowerCase(Locale.ROOT);
+                    info.sizeBytes = fObj.optLong("sizeBytes", 0L);
+                }
+            }
+        }
+
         JSONArray arr = j.optJSONArray("notes");
         if (arr != null) {
             for (int i = 0; i < arr.length(); i++) {
