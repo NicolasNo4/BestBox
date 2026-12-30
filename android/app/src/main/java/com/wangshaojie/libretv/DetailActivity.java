@@ -50,6 +50,7 @@ public final class DetailActivity extends Activity {
     private final LinkedHashMap<String, List<Catalog.Item>> currentRoutes = new LinkedHashMap<>();
     private String activeRouteName = "";
     private int active = -1;
+    private boolean userPickedSource = false;
     private Store store;
     private List<Catalog.Item> selected = new ArrayList<>();
     private int resumeIndex = 0;
@@ -72,7 +73,10 @@ public final class DetailActivity extends Activity {
         super.onCreate(saved);
         store = new Store(this);
         boolean tv = Ui.tv(this);
+        boolean pad = Ui.tablet(this);
+        boolean phone = !tv && !pad;
         if (tv) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        else if (phone) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         try {
             item = Catalog.Item.from(new JSONObject(getIntent().getStringExtra("item")));
         } catch (Exception e) {
@@ -89,8 +93,12 @@ public final class DetailActivity extends Activity {
             for (int n = 0; n < array.length(); n++)
                 if (array.optJSONObject(n) != null) choices.add(Catalog.Item.from(array.optJSONObject(n)));
         } catch (Exception ignored) {}
+        if (choices.size() > 1) {
+            Collections.sort(choices, (a, b) -> Integer.compare(sourcePriority(b), sourcePriority(a)));
+        }
         active = match(item);
         if (active >= 0) item = choices.get(active);
+        else if (!choices.isEmpty()) { active = 0; item = choices.get(0); }
         boolean isPersonalLibrary = item.source.startsWith("emby:") || item.source.startsWith("cloud:");
         item.title = Catalog.seriesTitle(item);
         if (item.seriesId.isEmpty() && !item.vodId.isEmpty()) item.seriesId = item.vodId;
@@ -104,18 +112,26 @@ public final class DetailActivity extends Activity {
             getWindow().getDecorView().setSystemUiVisibility(
                     View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                             | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+        } else if (Build.VERSION.SDK_INT >= 21) {
+            // 手机/平板全屏沉浸竖版海报，同时状态栏透明、返回按钮自动避让状态栏高度
+            getWindow().setStatusBarColor(Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(0xFF080A10);
+            getWindow().getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
         }
 
-        // 0. 全屏背景图（优先横幅 backdrop，缺省自动用高清海报满屏铺开）
+        // 0. 全屏背景图（TV/平板用 16:9 横幅；手机竖屏锁定优先用高清竖版海报 item.poster）
         backdropView = new ImageView(this);
         backdropView.setScaleType(ImageView.ScaleType.CENTER_CROP);
         root.addView(backdropView, new FrameLayout.LayoutParams(-1, -1));
 
-        // 1. 电影级柔光暗角遮罩（上半 58% 与右侧人像区域保持海报通透明亮，仅左下角与底边柔和压暗衬托文字与按钮）
+        // 1. 电影级柔光暗角遮罩（上半屏保留海报通透明亮，下半屏柔和压暗衬托文字与按钮）
         View vScrim = new View(this);
         vScrim.setBackground(new GradientDrawable(
                 GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0x08080A10, 0x0A080A10, 0x22080A10, 0x88080A10, 0xE6080A10, 0xFF080A10}));
+                phone
+                        ? new int[]{0x44080A10, 0x0A080A10, 0x18080A10, 0x88080A10, 0xEA080A10, 0xFF080A10}
+                        : new int[]{0x08080A10, 0x0A080A10, 0x22080A10, 0x88080A10, 0xE6080A10, 0xFF080A10}));
         root.addView(vScrim, new FrameLayout.LayoutParams(-1, -1));
 
         View lScrim = new View(this);
@@ -124,10 +140,11 @@ public final class DetailActivity extends Activity {
                 new int[]{0xA6080A10, 0x52080A10, 0x10080A10, 0x00080A10}));
         root.addView(lScrim, new FrameLayout.LayoutParams(-1, -1));
 
-        // 2. 主滚动内容层（按真实屏幕高度百分比动态下沉至下方 52% 起，适配 240dpi/320dpi 所有电视，保证首屏仅露出选集卡片顶边！）
+        // 2. 主滚动内容层：
+        //    - TV 端下沉至 50%
+        //    - 手机竖屏端下沉至 45%（使 Logo/简介/操作栏/正片刚好卡在首屏最底端，同类推荐留在首屏下方滑动可见）
         int screenH = getResources().getDisplayMetrics().heightPixels;
-        boolean pad = Ui.tablet(this);
-        int topPadPx = tv ? Math.round(screenH * 0.50f) : (pad ? Math.round(screenH * 0.40f) : Ui.dp(this, 195));
+        int topPadPx = tv ? Math.round(screenH * 0.50f) : (pad ? Math.round(screenH * 0.40f) : Math.round(screenH * 0.45f));
         body = Ui.column(this);
         body.setClipChildren(false);
         body.setClipToPadding(false);
@@ -135,10 +152,23 @@ public final class DetailActivity extends Activity {
         scroll = Ui.scroll(this, body);
         root.addView(scroll, new FrameLayout.LayoutParams(-1, -1));
 
-        // 3. 左上角悬浮玻璃返回圆键 + 右上角实时时钟
-        LinearLayout topOverlay = Ui.row(this);
-        topOverlay.setPadding(Ui.dp(this, tv ? 36 : 14), Ui.dp(this, tv ? 22 : 14), Ui.dp(this, tv ? 40 : 14), 0);
-        int backSz = tv ? 42 : 38;
+        // 3. 左上角悬浮玻璃返回圆键（手机/平板自动叠加状态栏高度，绝不与时间状态栏重叠）+ 右上角实时时钟
+        final int baseTopPad = Ui.dp(this, tv ? 22 : 12);
+        final int statusBarH = tv ? 0 : resolveStatusBarHeight();
+        final LinearLayout topOverlay = Ui.row(this);
+        topOverlay.setPadding(Ui.dp(this, tv ? 36 : 16), statusBarH + baseTopPad, Ui.dp(this, tv ? 40 : 16), 0);
+        if (!tv) {
+            root.setOnApplyWindowInsetsListener((v, insets) -> {
+                int insetTop = Build.VERSION.SDK_INT >= 30
+                        ? insets.getInsets(WindowInsets.Type.statusBars() | WindowInsets.Type.displayCutout()).top
+                        : insets.getSystemWindowInsetTop();
+                if (insetTop > 0) {
+                    topOverlay.setPadding(Ui.dp(this, 16), insetTop + baseTopPad, Ui.dp(this, 16), 0);
+                }
+                return insets;
+            });
+        }
+        int backSz = tv ? 42 : 40;
         ImageButton backBtn = floatingCircleIcon("back", "返回上一页", this::finish, backSz);
         topOverlay.addView(backBtn, new LinearLayout.LayoutParams(Ui.dp(this, backSz), Ui.dp(this, backSz)));
         topOverlay.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1));
@@ -209,43 +239,72 @@ public final class DetailActivity extends Activity {
         heroCol.addView(synopsisView, new LinearLayout.LayoutParams(maxHeroW, -2));
         heroCol.addView(Ui.gap(this, 16));
 
-        // 4. 左对齐极简操作按钮行（纯白胶囊「▶ 播放」 + 收藏圆键 + 统一片源下拉胶囊 + 更多圆键）
-        LinearLayout actionRow = Ui.row(this);
-        actionRow.setGravity(Gravity.CENTER_VERTICAL);
-        actionRow.setClipChildren(false);
-        actionRow.setClipToPadding(false);
-
+        // 4. 操作按钮行：
+        //    - TV / 平板横屏：单行紧凑排列（播放 + 收藏 + 片源下拉 + [更改元数据] + 更多）
+        //    - 手机竖屏：两行精致排列（第一行通栏纯白主播放胶囊，第二行收藏 + 自适应宽度片源下拉 + [更改元数据] + 更多，绝不挤出屏幕！）
+        boolean phoneLayout = !tv && !Ui.tablet(this);
         playHeroBtn = buildWidePlayButton();
-        LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 46));
-        playLp.setMargins(0, 0, Ui.dp(this, 12), 0);
-        actionRow.addView(playHeroBtn, playLp);
-
         favoriteBtn = floatingCircleIcon("star", isFavorited() ? "取消收藏" : "加入收藏", this::toggleFavorite, 44);
-        LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
-        favLp.setMargins(0, 0, Ui.dp(this, 10), 0);
-        actionRow.addView(favoriteBtn, favLp);
-
         sourceDropBtn = dropdownPill("聚合片源中…", this::openSourceDropdown);
-        LinearLayout.LayoutParams dropLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
-        dropLp.setMargins(0, 0, Ui.dp(this, 10), 0);
-        actionRow.addView(sourceDropBtn, dropLp);
+        moreBtn = floatingCircleIcon("more", "更多操作（更改元数据 / 完整简介 / 换源搜索）", this::openMoreMenu, 44);
 
-        if (item.source.startsWith("emby:") || item.source.startsWith("cloud:")) {
-            Button editMetaBtn = dropdownPill("更改元数据", this::openEditMetadataDialog);
-            LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
-            metaLp.setMargins(0, 0, Ui.dp(this, 10), 0);
-            actionRow.addView(editMetaBtn, metaLp);
+        if (phoneLayout) {
+            playHeroBtn.setGravity(Gravity.CENTER);
+            LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(-1, Ui.dp(this, 46));
+            playLp.setMargins(0, 0, 0, Ui.dp(this, 10));
+            heroCol.addView(playHeroBtn, playLp);
+
+            LinearLayout subActions = Ui.row(this);
+            subActions.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
+            favLp.setMargins(0, 0, Ui.dp(this, 10), 0);
+            subActions.addView(favoriteBtn, favLp);
+
+            LinearLayout.LayoutParams dropLp = new LinearLayout.LayoutParams(0, Ui.dp(this, 44), 1);
+            dropLp.setMargins(0, 0, Ui.dp(this, 10), 0);
+            subActions.addView(sourceDropBtn, dropLp);
+
+            if (item.source.startsWith("emby:") || item.source.startsWith("cloud:")) {
+                Button editMetaBtn = dropdownPill("改元数据", this::openEditMetadataDialog);
+                LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
+                metaLp.setMargins(0, 0, Ui.dp(this, 10), 0);
+                subActions.addView(editMetaBtn, metaLp);
+            }
+            subActions.addView(moreBtn, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+            heroCol.addView(subActions, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            LinearLayout actionRow = Ui.row(this);
+            actionRow.setGravity(Gravity.CENTER_VERTICAL);
+            actionRow.setClipChildren(false);
+            actionRow.setClipToPadding(false);
+
+            LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 46));
+            playLp.setMargins(0, 0, Ui.dp(this, 12), 0);
+            actionRow.addView(playHeroBtn, playLp);
+
+            LinearLayout.LayoutParams favLp = new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44));
+            favLp.setMargins(0, 0, Ui.dp(this, 10), 0);
+            actionRow.addView(favoriteBtn, favLp);
+
+            LinearLayout.LayoutParams dropLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
+            dropLp.setMargins(0, 0, Ui.dp(this, 10), 0);
+            actionRow.addView(sourceDropBtn, dropLp);
+
+            if (item.source.startsWith("emby:") || item.source.startsWith("cloud:")) {
+                Button editMetaBtn = dropdownPill("更改元数据", this::openEditMetadataDialog);
+                LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(-2, Ui.dp(this, 44));
+                metaLp.setMargins(0, 0, Ui.dp(this, 10), 0);
+                actionRow.addView(editMetaBtn, metaLp);
+            }
+
+            actionRow.addView(moreBtn, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
+            heroCol.addView(actionRow, new LinearLayout.LayoutParams(-2, -2));
         }
 
-        moreBtn = floatingCircleIcon("more", "更多操作（更改元数据 / 完整简介 / 换源搜索）", this::openMoreMenu, 44);
-        actionRow.addView(moreBtn, new LinearLayout.LayoutParams(Ui.dp(this, 44), Ui.dp(this, 44)));
-
-        heroCol.addView(actionRow, new LinearLayout.LayoutParams(-2, -2));
-
         body.addView(heroCol, new LinearLayout.LayoutParams(-1, -2));
-        // 留出动态垂直间距，使选集卡片仅顶部圆角轻露于屏幕最底边（按↓即丝滑滚动展现全集与同类推荐）
+        // 留出动态垂直间距：TV 端轻露选集顶边；手机竖屏紧贴正片区使正片刚好卡在首屏最下方，同类推荐自然下沉到首屏外！
         int screenH2 = getResources().getDisplayMetrics().heightPixels;
-        int bottomGapPx = tv ? Math.round(screenH2 * 0.085f) : Ui.dp(this, 24);
+        int bottomGapPx = tv ? Math.round(screenH2 * 0.085f) : (phoneLayout ? Ui.dp(this, 16) : Ui.dp(this, 24));
         View spacer = new View(this);
         spacer.setLayoutParams(new LinearLayout.LayoutParams(1, bottomGapPx));
         body.addView(spacer);
@@ -433,9 +492,12 @@ public final class DetailActivity extends Activity {
 
     /** 刷新全屏海报、标题、元数据行、简介与右下角评分/技术徽标。 */
     private void updateHeroMeta(Catalog.Item film) {
-        String bgUrl = !film.backdrop.isEmpty() ? film.backdrop : film.poster;
+        final boolean phonePortrait = !Ui.tv(this) && !Ui.tablet(this);
+        String bgUrl = phonePortrait
+                ? (!film.poster.isEmpty() ? film.poster : film.backdrop)
+                : (!film.backdrop.isEmpty() ? film.backdrop : film.poster);
         if (backdropView != null && !bgUrl.isEmpty()) {
-            Images.loadHd(this, bgUrl, backdropView, 1920, 1080);
+            Images.loadHd(this, bgUrl, backdropView, phonePortrait ? 1080 : 1920, phonePortrait ? 1920 : 1080);
         }
         if (titleLogoView != null && !film.logo.isEmpty()) {
             Images.loadLogo(this, film.logo, titleLogoView, () -> {
@@ -443,7 +505,7 @@ public final class DetailActivity extends Activity {
                 if (titleView != null) titleView.setVisibility(View.GONE);
             });
         }
-        // 后台拉取 TMDB 4K 无字 16:9 横幅 + 透明艺术字片名 Logo + TMDB 评分 + 剧集每集独立剧照简介
+        // 后台拉取 TMDB 4K 无字 16:9 横幅（手机竖屏用高清 2:3 竖版海报）+ 透明艺术字片名 Logo + TMDB 评分 + 剧集每集独立剧照简介
         if (!backdropFetchStarted && !film.title.isEmpty()) {
             backdropFetchStarted = true;
             final String qTitle = film.title;
@@ -458,11 +520,20 @@ public final class DetailActivity extends Activity {
                         : MediaScraper.fetchRichArtwork(store, qTitle, qYear, isTv);
                 runOnUiThread(() -> {
                     if (isFinishing() || isDestroyed()) return;
-                    // 若是 Emby 原生带横幅的作品且未手动改元数据，不覆盖 Emby 原生剧照，避免同名新剧被误换旧片剧照
-                    boolean canReplaceBackdrop = (manualOvr != null) || !hasNativeEmbyBackdrop;
-                    if (!art.backdrop.isEmpty() && backdropView != null && canReplaceBackdrop) {
-                        item.backdrop = art.backdrop;
-                        Images.loadHd(DetailActivity.this, art.backdrop, backdropView, 1920, 1080);
+                    if (phonePortrait) {
+                        // 手机竖屏：优先升级为 TMDB 高清 2:3 竖版海报（original/w780），绝不用横版横幅拉扁裁切！
+                        String hdPoster = !art.poster.isEmpty() ? art.poster.replace("/w500/", "/w780/") : "";
+                        if (!hdPoster.isEmpty() && backdropView != null && (manualOvr != null || !film.source.startsWith("emby:") || item.poster.isEmpty())) {
+                            item.poster = hdPoster;
+                            Images.loadHd(DetailActivity.this, hdPoster, backdropView, 1080, 1920);
+                        }
+                    } else {
+                        // TV / 平板横屏：优先 16:9 横幅；若 Emby 原生带横幅且未手动改元数据则保留原生剧照
+                        boolean canReplaceBackdrop = (manualOvr != null) || !hasNativeEmbyBackdrop;
+                        if (!art.backdrop.isEmpty() && backdropView != null && canReplaceBackdrop) {
+                            item.backdrop = art.backdrop;
+                            Images.loadHd(DetailActivity.this, art.backdrop, backdropView, 1920, 1080);
+                        }
                     }
                     if (!art.logo.isEmpty() && titleLogoView != null && (manualOvr != null || item.logo.isEmpty())) {
                         Images.loadLogo(DetailActivity.this, art.logo, titleLogoView, () -> {
@@ -601,7 +672,7 @@ public final class DetailActivity extends Activity {
         int checked = Math.max(0, active);
         UiDialog.list(this, "切换片源（共 " + choices.size() + " 个）", labels.toArray(new String[0]), checked, idx -> {
             if (idx >= choices.size()) searchOtherSources();
-            else select(idx);
+            else { userPickedSource = true; select(idx); }
         });
     }
 
@@ -953,6 +1024,26 @@ public final class DetailActivity extends Activity {
         });
     }
 
+    /** 画质与片源优先级打分：存在「魔都4K超清」时永远排第一位，其次「最大1080P」，自动压低抢先版/TC枪版。 */
+    private static int sourcePriority(Catalog.Item c) {
+        if (c == null) return 0;
+        String sn = (c.sourceName == null ? "" : c.sourceName) + " " + (c.source == null ? "" : c.source);
+        String rm = (c.remarks == null ? "" : c.remarks).toLowerCase(Locale.ROOT);
+        int score = 100;
+        if (sn.contains("魔都") || sn.contains("mdzyapi")) score += 1000;
+        else if (sn.contains("最大") || sn.contains("zuidapi")) score += 600;
+        else if (sn.contains("极速") || sn.contains("豪华") || sn.contains("红牛") || sn.contains("光速") || sn.contains("金鹰") || sn.contains("速播")) score += 300;
+        if (rm.contains("4k") || rm.contains("2160")) score += 200;
+        else if (rm.contains("1080") || rm.contains("蓝光") || rm.contains("hd") || rm.contains("超清")) score += 80;
+        if (rm.contains("抢先") || rm.contains("枪版") || rm.contains("tc") || rm.contains("ts") || rm.contains("cam")) score -= 180;
+        return score;
+    }
+
+    private int resolveStatusBarHeight() {
+        int id = getResources().getIdentifier("status_bar_height", "dimen", "android");
+        return id > 0 ? getResources().getDimensionPixelSize(id) : Ui.dp(this, 28);
+    }
+
     private void aggregateSourcesInPlace(int token, Catalog.Item target) {
         List<JSONObject> vodSources = new ArrayList<>();
         JSONArray all = store.array("sources");
@@ -997,15 +1088,28 @@ public final class DetailActivity extends Activity {
                         if (foundItem.backdrop.isEmpty() && !item.backdrop.isEmpty()) foundItem.backdrop = item.backdrop;
                         if (!hasValidRating(foundItem.rating) && hasValidRating(item.rating)) foundItem.rating = item.rating;
                         if (foundItem.year.isEmpty() && !item.year.isEmpty()) foundItem.year = item.year;
-                        choices.add(foundItem);
+
+                        // 按画质优先级插入排序（魔都4K永远稳居第 1 位！）
+                        int newScore = sourcePriority(foundItem);
+                        int insertPos = choices.size();
+                        for (int k = 0; k < choices.size(); k++) {
+                            if (newScore > sourcePriority(choices.get(k))) { insertPos = k; break; }
+                        }
+                        choices.add(insertPos, foundItem);
+                        if (active >= insertPos) active++;
                         updateSourceDropdownLabel();
+
                         if (firstLoaded.compareAndSet(false, true)) {
-                            active = 0;
+                            active = insertPos;
                             item = Catalog.Item.from(foundItem.json());
                             item.title = Catalog.seriesTitle(item);
                             item.url = "";
                             updateHeroMeta(item);
                             load();
+                            return;
+                        } else if (!userPickedSource && insertPos == 0 && newScore >= 900) {
+                            // 魔都 4K 超清稍后返回且用户尚未手动切源：自动切换为首选魔都 4K 源！
+                            select(0);
                             return;
                         }
                     }

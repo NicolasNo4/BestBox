@@ -128,7 +128,8 @@ public final class MainActivity extends Activity {
         super.onCreate(b);
         store = new Store(this);
         if (Ui.tv(this)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
-        else setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        else if (Ui.tablet(this)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        else setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
         boolean tv = Ui.tv(this);
         boolean pad = Ui.tablet(this);
         boolean sideNav = tv || pad;

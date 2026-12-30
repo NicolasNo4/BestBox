@@ -1329,18 +1329,20 @@ final class Ui {
 
     /**
      * 统一圆角矩形磨砂玻璃滑动导航栏（媒体库顶栏 / 电视台分类栏 / 电影剧集分类栏共用）：
-     *   - 焦点左右移动时，底层高光圆角矩形指示器丝滑水平平移与自适应宽度，全程零缩放变形！
-     *   - 聚焦时指示器呈纯净磨砂亮白（深炭黑字），失焦后平滑停驻在当前选中项并转为半透毛玻璃选中态。
+     *   - 直接在 onDraw(Canvas) 中绘制底层圆角矩形滑块，严格在按钮文字下方渲染，零布局抖动、零文字遮挡、零错位！
+     *   - 聚焦时滑块呈纯净磨砂亮白（深炭黑字），失焦后平滑停驻在当前选中项并转为半透毛玻璃选中态（亮白字）。
      */
     static final class SlidingPillBar extends FrameLayout {
-        private final View indicator;
         private final LinearLayout tabRow;
         private final java.util.List<Button> tabs = new java.util.ArrayList<>();
-        private final int itemHeightPx, textSizeSp, padHPx, innerRadiusDp;
+        private final android.graphics.Paint pillFillPaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.Paint pillStrokePaint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        private final android.graphics.RectF pillRect = new android.graphics.RectF();
+        private final int itemHeightPx, textSizeSp, padHPx;
+        private final float innerRadiusPx, strokePx;
         private int selectedIndex = 0;
-        private int currentTargetIndex = -1;
+        private float curLeft = -1f, curRight = -1f;
         private boolean barFocused = false;
-        private boolean indicatorPositioned = false;
         private android.animation.ValueAnimator slideAnim;
         private final Runnable syncFocusTask = () -> syncVisuals(true);
 
@@ -1349,7 +1351,9 @@ final class Ui {
             this.itemHeightPx = dp(c, itemHeightDp);
             this.textSizeSp = textSizeSp;
             this.padHPx = dp(c, padHDp);
-            this.innerRadiusDp = Math.max(8, outerRadiusDp - 4);
+            this.innerRadiusPx = dp(c, Math.max(8, outerRadiusDp - 4));
+            this.strokePx = Math.max(1f, dp(c, 1));
+            setWillNotDraw(false);
             setClipChildren(true);
             setClipToPadding(true);
             setBackground(glassRect(c, 0xCC181C26, 0xB8111520, 0x44FFFFFF, 1, outerRadiusDp));
@@ -1357,9 +1361,9 @@ final class Ui {
             setPadding(pad, pad, pad, pad);
             if (Build.VERSION.SDK_INT >= 21) setElevation(dp(c, 10));
 
-            indicator = new View(c);
-            indicator.setVisibility(View.INVISIBLE);
-            addView(indicator, new FrameLayout.LayoutParams(0, itemHeightPx, Gravity.START | Gravity.CENTER_VERTICAL));
+            pillFillPaint.setStyle(android.graphics.Paint.Style.FILL);
+            pillStrokePaint.setStyle(android.graphics.Paint.Style.STROKE);
+            pillStrokePaint.setStrokeWidth(strokePx);
 
             tabRow = new LinearLayout(c);
             tabRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1368,7 +1372,7 @@ final class Ui {
 
             tabRow.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or2, ob) -> {
                 if (tabs.isEmpty()) return;
-                syncVisuals(indicatorPositioned);
+                syncVisuals(false);
             });
         }
 
@@ -1379,6 +1383,7 @@ final class Ui {
             nb.setAllCaps(false);
             nb.setText(label == null ? "" : label);
             nb.setTextSize(textSizeSp);
+            nb.setTypeface(null, Typeface.BOLD);
             nb.setSingleLine(true);
             nb.setMinimumWidth(0);
             nb.setMinWidth(0);
@@ -1386,9 +1391,10 @@ final class Ui {
             nb.setMinHeight(itemHeightPx);
             nb.setGravity(Gravity.CENTER);
             nb.setBackground(null);
+            nb.setTextColor(selected ? 0xFFFFFFFF : 0xCCF5F5F7);
             if (iconKey != null && !iconKey.isEmpty()) {
                 int icSz = dp(c, textSizeSp + 5);
-                NavIcon ic = new NavIcon(iconKey, icSz, 0xE6F5F5F7);
+                NavIcon ic = new NavIcon(iconKey, icSz, selected ? 0xFFFFFFFF : 0xE6F5F5F7);
                 ic.setBounds(0, 0, icSz, icSz);
                 nb.setCompoundDrawables(ic, null, null, null);
                 nb.setTag(ic);
@@ -1412,6 +1418,7 @@ final class Ui {
             });
             nb.setOnClickListener(v -> {
                 selectedIndex = myIdx;
+                for (int i = 0; i < tabs.size(); i++) tabs.get(i).setSelected(i == myIdx);
                 syncVisuals(true);
                 if (onClick != null) onClick.run();
             });
@@ -1435,7 +1442,7 @@ final class Ui {
             Button b = tabs.get(idx);
             if (!String.valueOf(label).equals(b.getText().toString())) {
                 b.setText(label);
-                post(() -> syncVisuals(true));
+                post(() -> syncVisuals(false));
             }
         }
 
@@ -1450,13 +1457,15 @@ final class Ui {
             }
             boolean nowFocused = focusedIdx >= 0;
             int targetIdx = nowFocused ? focusedIdx : Math.max(0, Math.min(selectedIndex, tabs.size() - 1));
+            barFocused = nowFocused;
+
+            // 单一权威文字/图标颜色同步：仅白色聚焦滑块上的那一项用深炭黑字，其余一律亮白/浅灰，绝不出现黑字配黑底或白字配白底！
             for (int i = 0; i < tabs.size(); i++) {
                 Button b = tabs.get(i);
                 boolean isTarget = (i == targetIdx);
-                boolean isWhitePill = nowFocused && isTarget;
-                int col = isWhitePill ? ON_WHITE : (isTarget ? 0xFFFFFFFF : 0xB8F5F5F7);
+                boolean onWhitePill = nowFocused && isTarget;
+                int col = onWhitePill ? ON_WHITE : (isTarget ? 0xFFFFFFFF : 0xB8F5F5F7);
                 b.setTextColor(col);
-                b.setTypeface(null, isTarget ? Typeface.BOLD : Typeface.NORMAL);
                 Object tag = b.getTag();
                 if (tag instanceof NavIcon) {
                     ((NavIcon) tag).setColor(col);
@@ -1465,48 +1474,55 @@ final class Ui {
             }
 
             Button target = tabs.get(targetIdx);
-            int targetW = target.getWidth();
-            float targetX = target.getLeft();
-            if (targetW <= 0) return;
+            if (target.getWidth() <= 0) return;
+            final float targetLeft = tabRow.getLeft() + target.getLeft();
+            final float targetRight = tabRow.getLeft() + target.getRight();
 
-            Context c = getContext();
-            if (barFocused != nowFocused || !indicatorPositioned) {
-                indicator.setBackground(nowFocused
-                        ? rounded(c, 0xFFFFFFFF, 0, 0, innerRadiusDp)
-                        : glassRect(c, 0x42FFFFFF, 0x26FFFFFF, 0x62FFFFFF, 1, innerRadiusDp));
-                barFocused = nowFocused;
-            }
-            indicator.setVisibility(View.VISIBLE);
-
-            FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) indicator.getLayoutParams();
-            if (!animate || !indicatorPositioned) {
+            if (!animate || curLeft < 0f || curRight <= curLeft) {
                 if (slideAnim != null) slideAnim.cancel();
-                lp.width = targetW;
-                indicator.setLayoutParams(lp);
-                indicator.setTranslationX(targetX);
-                indicatorPositioned = true;
-                currentTargetIndex = targetIdx;
+                curLeft = targetLeft;
+                curRight = targetRight;
+                invalidate();
                 return;
             }
 
-            final float startX = indicator.getTranslationX();
-            final int startW = lp.width > 0 ? lp.width : targetW;
-            if (Math.abs(startX - targetX) < 1f && Math.abs(startW - targetW) <= 1) {
-                currentTargetIndex = targetIdx;
+            final float startL = curLeft;
+            final float startR = curRight;
+            if (Math.abs(startL - targetLeft) < 1f && Math.abs(startR - targetRight) < 1f) {
+                curLeft = targetLeft;
+                curRight = targetRight;
+                invalidate();
                 return;
             }
             if (slideAnim != null) slideAnim.cancel();
             slideAnim = android.animation.ValueAnimator.ofFloat(0f, 1f);
-            slideAnim.setDuration(190);
+            slideAnim.setDuration(180);
             slideAnim.setInterpolator(new android.view.animation.DecelerateInterpolator(2.2f));
             slideAnim.addUpdateListener(anim -> {
                 float f = (Float) anim.getAnimatedValue();
-                indicator.setTranslationX(startX + (targetX - startX) * f);
-                lp.width = Math.round(startW + (targetW - startW) * f);
-                indicator.setLayoutParams(lp);
+                curLeft = startL + (targetLeft - startL) * f;
+                curRight = startR + (targetRight - startR) * f;
+                invalidate();
             });
             slideAnim.start();
-            currentTargetIndex = targetIdx;
+        }
+
+        @Override protected void onDraw(android.graphics.Canvas canvas) {
+            super.onDraw(canvas);
+            if (curLeft < 0f || curRight <= curLeft || tabRow.getHeight() <= 0) return;
+            float top = tabRow.getTop();
+            float bottom = tabRow.getBottom();
+            pillRect.set(curLeft, top, curRight, bottom);
+            if (barFocused) {
+                pillFillPaint.setColor(0xFFFFFFFF);
+                canvas.drawRoundRect(pillRect, innerRadiusPx, innerRadiusPx, pillFillPaint);
+            } else {
+                pillFillPaint.setColor(0x3DFFFFFF);
+                canvas.drawRoundRect(pillRect, innerRadiusPx, innerRadiusPx, pillFillPaint);
+                pillStrokePaint.setColor(0x66FFFFFF);
+                pillRect.inset(strokePx * 0.5f, strokePx * 0.5f);
+                canvas.drawRoundRect(pillRect, innerRadiusPx, innerRadiusPx, pillStrokePaint);
+            }
         }
     }
 }

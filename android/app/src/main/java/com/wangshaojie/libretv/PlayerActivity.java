@@ -124,16 +124,23 @@ public final class PlayerActivity extends Activity {
         }
     };
 
-    // 手机端手势
+    // 手机/平板触控手势（横向快进快退 + 左侧上下滑动亮度 + 右侧上下滑动音量）
+    private static final int GESTURE_NONE = 0, GESTURE_SEEK = 1, GESTURE_BRIGHTNESS = 2, GESTURE_VOLUME = 3;
     private float touchDownX, touchDownY;
     private long touchDownAt, lastTapAt;
-    private boolean scrubbing;
+    private int touchGesture = GESTURE_NONE;
     private long scrubBase;
+    private float brightnessStart = 0.5f;
+    private int volumeStart = 0, volumeMax = 15;
 
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         store = new Store(this);
-        if (Ui.tv(this)) setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        // TV 与手机默认全屏横屏播放（平板保持横屏或自由旋转）
+        if (Ui.tv(this) || !Ui.tablet(this)) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            fullscreen = true;
+        }
         try {
             String file = getIntent().getStringExtra("playlistFile");
             JSONArray a = new JSONArray(file == null ? getIntent().getStringExtra("items") : Playback.read(this, file));
@@ -1399,44 +1406,95 @@ public final class PlayerActivity extends Activity {
         if (player != null) player.setPlayWhenReady(!player.getPlayWhenReady());
     }
 
-    // ================= 手机端手势 =================
+    // ================= 手机/平板触控手势（左滑亮度 / 右滑音量 / 横滑进度 / 双击快进快退） =================
 
     private boolean onVideoTouch(View v, MotionEvent e) {
         if (Ui.tv(this)) { if (e.getAction() == MotionEvent.ACTION_UP) togglePanel(); return true; }
         switch (e.getAction()) {
             case MotionEvent.ACTION_DOWN:
-                touchDownX = e.getX(); touchDownY = e.getY(); touchDownAt = SystemClock.uptimeMillis(); scrubbing = false; return true;
+                touchDownX = e.getX();
+                touchDownY = e.getY();
+                touchDownAt = SystemClock.uptimeMillis();
+                touchGesture = GESTURE_NONE;
+                WindowManager.LayoutParams wlp = getWindow().getAttributes();
+                if (wlp.screenBrightness >= 0f) {
+                    brightnessStart = wlp.screenBrightness;
+                } else {
+                    try {
+                        int sysB = android.provider.Settings.System.getInt(getContentResolver(), android.provider.Settings.System.SCREEN_BRIGHTNESS, 128);
+                        brightnessStart = Math.max(0.05f, Math.min(1f, sysB / 255f));
+                    } catch (Exception ex) {
+                        brightnessStart = 0.5f;
+                    }
+                }
+                android.media.AudioManager amDown = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                if (amDown != null) {
+                    volumeMax = Math.max(1, amDown.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC));
+                    volumeStart = amDown.getStreamVolume(android.media.AudioManager.STREAM_MUSIC);
+                }
+                return true;
             case MotionEvent.ACTION_MOVE: {
                 float dx = e.getX() - touchDownX, dy = e.getY() - touchDownY;
-                if (!scrubbing && Math.abs(dx) > Ui.dp(this, 24) && Math.abs(dx) > Math.abs(dy) * 1.5f) {
-                    scrubbing = true;
-                    scrubBase = player == null ? 0 : player.getCurrentPosition();
-                    showPanel(false);
+                float threshold = Ui.dp(this, 20);
+                if (touchGesture == GESTURE_NONE) {
+                    // 避开屏幕最顶/最底 24dp 系统边缘手势区
+                    int edge = Ui.dp(this, 24);
+                    int rootH = Math.max(root.getHeight(), Ui.dp(this, 240));
+                    boolean inEdge = touchDownY < edge || touchDownY > rootH - edge;
+                    if (Math.abs(dx) > threshold && Math.abs(dx) > Math.abs(dy) * 1.3f) {
+                        touchGesture = GESTURE_SEEK;
+                        scrubBase = player == null ? 0 : player.getCurrentPosition();
+                        showPanel(false);
+                    } else if (!inEdge && Math.abs(dy) > threshold && Math.abs(dy) > Math.abs(dx) * 1.3f) {
+                        int rootW = Math.max(root.getWidth(), Ui.dp(this, 300));
+                        touchGesture = (touchDownX < rootW * 0.5f) ? GESTURE_BRIGHTNESS : GESTURE_VOLUME;
+                        showPanel(false);
+                    }
                 }
-                if (scrubbing) {
+                if (touchGesture == GESTURE_SEEK) {
                     long d = player == null ? 0 : player.getDuration();
                     if (d > 0) {
-                        long delta = phoneSwipeDeltaMs(dx, Ui.dp(this, 24), Math.max(root.getWidth(), Ui.dp(this, 300)), d);
+                        long delta = phoneSwipeDeltaMs(dx, Ui.dp(this, 20), Math.max(root.getWidth(), Ui.dp(this, 300)), d);
                         long target = Math.max(0, Math.min(d, scrubBase + delta));
-                        clock.setText(fmt(target));
+                        if (clock != null) clock.setText(fmt(target));
                         String sign = delta >= 0 ? "+" : "-";
                         showOsd(fmt(target) + " / " + fmt(d) + "  (" + sign + fmt(Math.abs(delta)) + ")");
+                    }
+                } else if (touchGesture == GESTURE_BRIGHTNESS) {
+                    float span = Math.max(Ui.dp(this, 180), root.getHeight() * 0.65f);
+                    float nextB = Math.max(0.02f, Math.min(1.0f, brightnessStart + (-dy / span)));
+                    WindowManager.LayoutParams lp = getWindow().getAttributes();
+                    lp.screenBrightness = nextB;
+                    getWindow().setAttributes(lp);
+                    showOsd("☀  亮度  " + Math.round(nextB * 100f) + "%");
+                } else if (touchGesture == GESTURE_VOLUME) {
+                    android.media.AudioManager am = (android.media.AudioManager) getSystemService(AUDIO_SERVICE);
+                    if (am != null) {
+                        float span = Math.max(Ui.dp(this, 180), root.getHeight() * 0.65f);
+                        int nextV = Math.max(0, Math.min(volumeMax, Math.round(volumeStart + (-dy / span) * volumeMax)));
+                        am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, nextV, 0);
+                        int pct = Math.round(nextV * 100f / volumeMax);
+                        showOsd(pct == 0 ? "🔇  静音" : ("🔊  音量  " + pct + "%"));
                     }
                 }
                 return true;
             }
             case MotionEvent.ACTION_UP: {
                 long now = SystemClock.uptimeMillis();
-                if (scrubbing) {
-                    scrubbing = false;
+                if (touchGesture == GESTURE_SEEK) {
+                    touchGesture = GESTURE_NONE;
                     long d = player == null ? 0 : player.getDuration();
                     if (d > 0) {
-                        long delta = phoneSwipeDeltaMs(e.getX() - touchDownX, Ui.dp(this, 24), Math.max(root.getWidth(), Ui.dp(this, 300)), d);
+                        long delta = phoneSwipeDeltaMs(e.getX() - touchDownX, Ui.dp(this, 20), Math.max(root.getWidth(), Ui.dp(this, 300)), d);
                         long target = Math.max(0, Math.min(d, scrubBase + delta));
                         if (player != null) player.seekTo(target);
                         String sign = delta >= 0 ? "+" : "-";
                         showOsd(fmt(target) + " / " + fmt(d) + "  (" + sign + fmt(Math.abs(delta)) + ")");
                     }
+                    return true;
+                }
+                if (touchGesture == GESTURE_BRIGHTNESS || touchGesture == GESTURE_VOLUME) {
+                    touchGesture = GESTURE_NONE;
                     return true;
                 }
                 if (now - touchDownAt < 260 && Math.abs(e.getY() - touchDownY) < Ui.dp(this, 30)) {
@@ -1451,7 +1509,7 @@ public final class PlayerActivity extends Activity {
                 }
                 return true;
             }
-            case MotionEvent.ACTION_CANCEL: scrubbing = false; return true;
+            case MotionEvent.ACTION_CANCEL: touchGesture = GESTURE_NONE; return true;
         }
         return true;
     }
@@ -2272,19 +2330,28 @@ public final class PlayerActivity extends Activity {
     }
 
     private void immersive() {
-        if (Ui.tv(this)) {
-            getWindow().getDecorView().setSystemUiVisibility(
-                    View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
-                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN
-                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-        } else {
-            getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN, WindowManager.LayoutParams.FLAG_FULLSCREEN);
+        if (Build.VERSION.SDK_INT >= 28) {
+            WindowManager.LayoutParams lp = getWindow().getAttributes();
+            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            getWindow().setAttributes(lp);
         }
+        if (Build.VERSION.SDK_INT >= 30) {
+            getWindow().setDecorFitsSystemWindows(false);
+            WindowInsetsController ctrl = getWindow().getInsetsController();
+            if (ctrl != null) {
+                ctrl.hide(WindowInsets.Type.statusBars() | WindowInsets.Type.navigationBars());
+                ctrl.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+            }
+        }
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                        | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_FULLSCREEN
+                        | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
     }
 
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) immersive(); }
     @Override protected void onStart() { super.onStart(); if (!exiting && !items.isEmpty()) prepare(); }
-    @Override protected void onResume() { super.onResume(); }
+    @Override protected void onResume() { super.onResume(); immersive(); }
 
     @Override protected void onPause() {
         endHoldSeek();
