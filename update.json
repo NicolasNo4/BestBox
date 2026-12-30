@@ -1,38 +1,36 @@
 {
-  "versionCode": 71,
-  "versionName": "3.9.2-tv",
-  "tag": "v3.9.2",
-  "apkName": "BestBox-v3.9.2-tv.apk",
-  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.9.2/BestBox-v3.9.2-tv.apk",
-  "sha256": "f30301fb4e6130cf2824f36edfd143e9a2e4d32bfd81a0a7b98590d5ae5413e8",
-  "sizeBytes": 5231803,
+  "versionCode": 72,
+  "versionName": "3.9.3-tv",
+  "tag": "v3.9.3",
+  "apkName": "BestBox-v3.9.3-tv.apk",
+  "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.9.3/BestBox-v3.9.3-tv.apk",
+  "sha256": "d7cbb8f770dd218d392cbaa3a1f0d23f613ea55ff6adc348ea2ec38b43ad2194",
+  "sizeBytes": 5231814,
   "publishedAt": "2026-12-30",
   "flavors": {
     "tv": {
-      "versionName": "3.9.2-tv",
-      "apkName": "BestBox-v3.9.2-tv.apk",
-      "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.9.2/BestBox-v3.9.2-tv.apk",
-      "sha256": "f30301fb4e6130cf2824f36edfd143e9a2e4d32bfd81a0a7b98590d5ae5413e8",
-      "sizeBytes": 5231803
+      "versionName": "3.9.3-tv",
+      "apkName": "BestBox-v3.9.3-tv.apk",
+      "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.9.3/BestBox-v3.9.3-tv.apk",
+      "sha256": "d7cbb8f770dd218d392cbaa3a1f0d23f613ea55ff6adc348ea2ec38b43ad2194",
+      "sizeBytes": 5231814
     },
     "pad": {
-      "versionName": "3.9.2-android-pad",
-      "apkName": "BestBox-v3.9.2-android-pad.apk",
-      "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.9.2/BestBox-v3.9.2-android-pad.apk",
-      "sha256": "83fa3fa1c8738b9f9b06ca05f2533700f9217f42672f2dbb52eb634c007cdbbc",
-      "sizeBytes": 5231894
+      "versionName": "3.9.3-android-pad",
+      "apkName": "BestBox-v3.9.3-android-pad.apk",
+      "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.9.3/BestBox-v3.9.3-android-pad.apk",
+      "sha256": "916a7a813a44bcd7ce3b07268e3be6fe060fb97138af68dab491bc0445cf226d",
+      "sizeBytes": 5231917
     },
     "phone": {
-      "versionName": "3.9.2-android-phone",
-      "apkName": "BestBox-v3.9.2-android-phone.apk",
-      "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.9.2/BestBox-v3.9.2-android-phone.apk",
-      "sha256": "71a31786bd6bdf9b4d2b23cf6dc1e202b3370618caf7a8151980d47b0cdb61c9",
-      "sizeBytes": 5231865
+      "versionName": "3.9.3-android-phone",
+      "apkName": "BestBox-v3.9.3-android-phone.apk",
+      "apkUrl": "https://github.com/NicolasNo4/BestBox/releases/download/v3.9.3/BestBox-v3.9.3-android-phone.apk",
+      "sha256": "92237eaf65114b2d1ce747bc2adf549ca8dbd0ff0225de90d022b84496dbf033",
+      "sizeBytes": 5231885
     }
   },
   "notes": [
-    "央视同台多线路完整归并（CCTV-01~09 自动并入 CCTV-1~9，CCTV-5+ 严格独立），单台最多保留 8 条高速热备 IPv4 线路",
-    "直播卡顿不再擅自跳去别的台（不再从 CCTV5 跳去 CCTV5+），新增 HLS 直播追帧无缝重连与本台备线循环重试",
-    "应用内检查更新升级为分端精准识别：手机只下手机版、平板只下平板版、电视只下电视版，永不串包"
+    "彻底修复 TV 端播放电视台/视频时按返回键误缩成竖屏小窗的问题，现在控件隐藏时按一次返回直接干净退出"
   ]
 }

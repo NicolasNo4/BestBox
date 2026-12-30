@@ -138,8 +138,11 @@ public final class PlayerActivity extends Activity {
     @Override public void onCreate(Bundle b) {
         super.onCreate(b);
         store = new Store(this);
-        // TV 与手机默认全屏横屏播放（平板保持横屏或自由旋转）
-        if (Ui.tv(this) || !Ui.tablet(this)) {
+        // TV 与手机默认全屏横屏播放（TV 绝不启用手机态 fullscreen 竖屏切换标记）
+        if (Ui.tv(this)) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+            fullscreen = false;
+        } else if (!Ui.tablet(this)) {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
             fullscreen = true;
         }
@@ -1547,7 +1550,7 @@ public final class PlayerActivity extends Activity {
     }
 
     private void exitFullscreen() {
-        if (!fullscreen) return;
+        if (Ui.tv(this) || !fullscreen) return;
         fullscreen = false;
         updateFullscreenButton();
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT);
@@ -2400,11 +2403,10 @@ public final class PlayerActivity extends Activity {
             return super.dispatchKeyEvent(event);
         }
 
-        // 返回键统一处理：控件显示时先关闭控件（直播与点播/媒体库均适用）；控件已隐藏时立即停止播放并退出，绝不后台残留
+        // 返回键统一处理：控件显示时先关闭控件（直播与点播/媒体库均适用）；控件已隐藏时立即停止播放并退出，绝不缩屏也不后台残留
         if (eventCode == KeyEvent.KEYCODE_BACK || eventCode == KeyEvent.KEYCODE_ESCAPE) {
             if (eventAction == KeyEvent.ACTION_DOWN) return true;
             if (eventAction == KeyEvent.ACTION_UP) {
-                if (fullscreen) { exitFullscreen(); return true; }
                 if (panelVisible() && !locked) { hidePanel(); return true; }
                 exitPlayback();
                 return true;
